@@ -29,7 +29,6 @@ from .io_backend import (
     export_to_image,
     open_multidim_dataset,
     resolve_backend,
-    write_dataset_netcdf_terrio,
 )
 
 if TYPE_CHECKING:
@@ -179,24 +178,36 @@ def read_emit(
         )
 
     if active == "terrio" and isinstance(filepath, (str, os.PathLike)):
-        ds = open_multidim_dataset(filepath)
-        wvl = open_multidim_dataset(filepath, group="sensor_band_parameters")
-        loc = open_multidim_dataset(filepath, group="location")
-        ds, loc, wvl = _normalize_multidim_emit_groups(ds, loc, wvl)
-        ds = ds.assign_coords(
-            {
-                "downtrack": (["downtrack"], np.arange(ds.sizes["downtrack"])),
-                "crosstrack": (["crosstrack"], np.arange(ds.sizes["crosstrack"])),
-                **wvl.variables,
-                **loc.variables,
-            }
-        )
-        ds = ds.swap_dims({"bands": "wavelengths"})
-        if wavelengths is not None:
-            ds = ds.sel(wavelengths=wavelengths, method=method)
-        ds = ds.rename({"wavelengths": "wavelength"})
-        ds["wavelength"].attrs.setdefault("units", "nm")
-        return ds
+        supported_multidim_keys = {"mask_and_scale", "decode_coords"}
+        unsupported = sorted(set(kwargs) - supported_multidim_keys)
+        if unsupported:
+            if backend is not None:
+                raise ValueError(
+                    f"Unsupported keyword arguments for terrio read_emit: {unsupported}. "
+                    "Use backend='legacy' to pass xarray.open_dataset options."
+                )
+        else:
+            md_kwargs = {k: kwargs[k] for k in kwargs if k in supported_multidim_keys}
+            ds = open_multidim_dataset(filepath, **md_kwargs)
+            wvl = open_multidim_dataset(
+                filepath, group="sensor_band_parameters", **md_kwargs
+            )
+            loc = open_multidim_dataset(filepath, group="location", **md_kwargs)
+            ds, loc, wvl = _normalize_multidim_emit_groups(ds, loc, wvl)
+            ds = ds.assign_coords(
+                {
+                    "downtrack": (["downtrack"], np.arange(ds.sizes["downtrack"])),
+                    "crosstrack": (["crosstrack"], np.arange(ds.sizes["crosstrack"])),
+                    **wvl.variables,
+                    **loc.variables,
+                }
+            )
+            ds = ds.swap_dims({"bands": "wavelengths"})
+            if wavelengths is not None:
+                ds = ds.sel(wavelengths=wavelengths, method=method)
+            ds = ds.rename({"wavelengths": "wavelength"})
+            ds["wavelength"].attrs.setdefault("units", "nm")
+            return ds
 
     ds = xr.open_dataset(filepath, **kwargs)
     wvl = xr.open_dataset(filepath, group="sensor_band_parameters")
@@ -403,11 +414,14 @@ def emit_to_netcdf(
     active = resolve_backend(backend)
     if active == "terrio" and not kwargs:
         if isinstance(data, (str, os.PathLike)):
+            import tempfile
+
             from terrio import hyperspectral as hs
 
-            out_path = str(output)
-            if os.path.exists(out_path):
-                os.remove(out_path)
+            out_path = os.path.abspath(str(output))
+            out_dir = os.path.dirname(out_path)
+            if out_dir:
+                os.makedirs(out_dir, exist_ok=True)
             cube = hs.open_hyperspectral(data, sensor="emit", ortho=True)
             wl_list = None
             if wavelengths is not None:
@@ -416,13 +430,20 @@ def emit_to_netcdf(
                     if isinstance(wavelengths, (list, tuple, np.ndarray))
                     else [float(wavelengths)]
                 )
-            hs.to_netcdf(
-                cube, out_path, wavelengths=wl_list, method=method or "nearest"
-            )
+            fd, tmp_path = tempfile.mkstemp(dir=out_dir or ".", suffix=".nc")
+            os.close(fd)
+            os.remove(tmp_path)
+            try:
+                hs.to_netcdf(
+                    cube, tmp_path, wavelengths=wl_list, method=method or "nearest"
+                )
+                os.replace(tmp_path, out_path)
+            except Exception:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+                raise
             return
         if isinstance(data, xr.Dataset):
-            # Prefer xarray to_netcdf if a NetCDF writer engine is available to preserve
-            # full multi-coordinate metadata, otherwise fall back to pure-Rust terrio writer.
             wvl_dim = "wavelengths" if "wavelengths" in data.dims else "wavelength"
             ds_geo = (
                 data.transpose(wvl_dim, "latitude", "longitude")
@@ -434,9 +455,20 @@ def emit_to_netcdf(
             try:
                 ds_geo.to_netcdf(output)
                 return
-            except (ImportError, ValueError):
-                write_dataset_netcdf_terrio(data, output)
-                return
+            except ImportError as exc:
+                raise ImportError(
+                    "Exporting an in-memory xarray.Dataset to NetCDF requires an "
+                    "xarray NetCDF backend (install 'HyperCoast[legacy]' for h5netcdf/netCDF4), "
+                    "or pass the EMIT file path directly to emit_to_netcdf() to use terrio."
+                ) from exc
+            except ValueError as exc:
+                if "currently installed IO backends" in str(exc):
+                    raise ImportError(
+                        "Exporting an in-memory xarray.Dataset to NetCDF requires an "
+                        "xarray NetCDF backend (install 'HyperCoast[legacy]' for h5netcdf/netCDF4), "
+                        "or pass the EMIT file path directly to emit_to_netcdf() to use terrio."
+                    ) from exc
+                raise
 
     if isinstance(data, (str, os.PathLike)):
         data = read_emit(
@@ -480,7 +512,7 @@ def emit_to_image(
         active == "terrio"
         and output is not None
         and isinstance(data, (str, os.PathLike))
-        and not any(k in kwargs for k in ("colormap", "dtype", "nodata"))
+        and set(kwargs.keys()) <= {"driver", "compress"}
     ):
         from terrio import hyperspectral as hs
 
@@ -668,7 +700,11 @@ def emit_xarray(
 
     # Apply Quality and Band Masks, set fill values to NaN
     for var in list(ds.data_vars):
-        arr = np.asarray(out_xr[var].values, dtype=np.float32).copy()
+        raw = np.asarray(out_xr[var].values)
+        if np.issubdtype(raw.dtype, np.floating):
+            arr = raw.copy()
+        else:
+            arr = raw.astype(np.float32)
         if qmask is not None:
             arr[qmask == 1] = np.nan
         if unpacked_bmask is not None:

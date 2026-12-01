@@ -1150,10 +1150,12 @@ def read_tanager(
         stac_url (str, optional): STAC item URL to source wavelength metadata
             from when the file does not contain it.
         wavelengths (array-like, optional): Wavelengths in nanometers to use
-            directly. Must have either the full cube band count or, when
-            ``bands`` is also supplied, the number of selected bands.
+            directly. Must have either the full cube band count (interpreted in
+            full-cube band order and sliced by ``bands`` when ``bands`` is
+            supplied) or, when ``bands`` selects a strict subset of bands, the
+            number of selected bands in selected order.
         fwhm (array-like, optional): Full width at half maximum in nanometers
-            to use directly. Same length rules as ``wavelengths``.
+            to use directly. Same length and ordering rules as ``wavelengths``.
         product (str, optional): Force a specific product variant. One of
             ``basic_radiance``, ``ortho_radiance``, ``basic_sr``, ``ortho_sr``.
         backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).

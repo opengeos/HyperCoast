@@ -916,7 +916,9 @@ def open_dataset(
 
     try:
         dataset = xr.open_dataset(filename, engine=engine, chunks=chunks, **kwargs)
-    except (OSError, ValueError):
+    except (OSError, ValueError) as exc:
+        if engine is not None and isinstance(exc, ValueError):
+            raise
         if has_terrio() and engine is None:
             dataset = xr.open_dataset(
                 filename, engine="terrio", chunks=chunks, **kwargs

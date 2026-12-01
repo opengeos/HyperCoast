@@ -167,6 +167,30 @@ def read_pace(
     return dataset
 
 
+def _split_pace_terrio_kwargs(
+    kwargs: dict,
+    *,
+    explicit_terrio: bool,
+    extra_supported: Tuple[str, ...] = (),
+) -> Tuple[bool, dict]:
+    """Check whether ``kwargs`` can be honored by ``terrio.xarray.open_multidim``.
+
+    Returns ``(can_use_terrio, multidim_kwargs)``. Raises ``ValueError`` when
+    ``explicit_terrio`` is True and unsupported kwargs were supplied.
+    """
+    multidim_keys = {"mask_and_scale", "decode_coords"}
+    allowed = multidim_keys | set(extra_supported)
+    unsupported = sorted(set(kwargs) - allowed)
+    if unsupported:
+        if explicit_terrio:
+            raise ValueError(
+                f"Unsupported keyword arguments for the 'terrio' backend: {unsupported}. "
+                "Use backend='legacy' to pass xarray.open_dataset options."
+            )
+        return False, {}
+    return True, {k: kwargs[k] for k in kwargs if k in multidim_keys}
+
+
 def read_pace_aop(
     filepath: Union[str, os.PathLike],
     engine: Optional[str] = None,
@@ -185,10 +209,19 @@ def read_pace_aop(
     Returns:
         xr.Dataset: An xarray Dataset containing the PACE data.
     """
-    if _use_terrio_pace(backend, engine):
-        geo = open_multidim_dataset(filepath, group="geophysical_data")
-        wvl = open_multidim_dataset(filepath, group="sensor_band_parameters")
-        dataset = open_multidim_dataset(filepath, group="navigation_data")
+    use_terrio = _use_terrio_pace(backend, engine)
+    explicit_terrio = use_terrio and (backend is not None or engine == "terrio")
+    can_terrio, md_kwargs = (
+        _split_pace_terrio_kwargs(kwargs, explicit_terrio=explicit_terrio)
+        if use_terrio
+        else (False, {})
+    )
+    if use_terrio and can_terrio:
+        geo = open_multidim_dataset(filepath, group="geophysical_data", **md_kwargs)
+        wvl = open_multidim_dataset(
+            filepath, group="sensor_band_parameters", **md_kwargs
+        )
+        dataset = open_multidim_dataset(filepath, group="navigation_data", **md_kwargs)
         dataset, geo, wvl = _normalize_pace_groups(dataset, geo, wvl)
         rrs = geo["Rrs"]
     else:
@@ -238,12 +271,19 @@ def read_pace_bgc(
         xr.Dataset: An xarray Dataset containing the requested PACE BGC data,
         with merged geophysical and navigation data, set coordinates, and renamed dimensions.
     """
-    if _use_terrio_pace(backend, engine):
-        geo = open_multidim_dataset(filepath, group="geophysical_data")
-        dataset = open_multidim_dataset(filepath, group="navigation_data")
+    use_terrio = _use_terrio_pace(backend, engine)
+    explicit_terrio = use_terrio and (backend is not None or engine == "terrio")
+    can_terrio, md_kwargs = (
+        _split_pace_terrio_kwargs(kwargs, explicit_terrio=explicit_terrio)
+        if use_terrio
+        else (False, {})
+    )
+    if use_terrio and can_terrio:
+        geo = open_multidim_dataset(filepath, group="geophysical_data", **md_kwargs)
+        dataset = open_multidim_dataset(filepath, group="navigation_data", **md_kwargs)
         dataset, geo, _ = _normalize_pace_groups(dataset, geo)
         ds = geo[variable] if variable is not None else geo
-        attrs = open_multidim_dataset(filepath).attrs
+        attrs = open_multidim_dataset(filepath, **md_kwargs).attrs
     else:
         eng = engine or "h5netcdf"
         ds = xr.open_dataset(filepath, engine=eng, group="geophysical_data", **kwargs)
@@ -305,9 +345,26 @@ def read_pace_chla(
         resolved_paths = [os.fspath(f) for f in filepaths]
 
     concat_dim = kwargs.get("concat_dim", "date")
+    preprocess = kwargs.get("preprocess")
+    use_terrio = _use_terrio_pace(backend, engine)
+    explicit_terrio = use_terrio and (backend is not None or engine == "terrio")
+    can_terrio, md_kwargs = (
+        _split_pace_terrio_kwargs(
+            kwargs,
+            explicit_terrio=explicit_terrio,
+            extra_supported=("combine", "concat_dim", "preprocess"),
+        )
+        if use_terrio
+        else (False, {})
+    )
 
-    if _use_terrio_pace(backend, engine):
-        datasets = [open_multidim_dataset(f) for f in resolved_paths]
+    if use_terrio and can_terrio and kwargs.get("combine", "nested") == "nested":
+        datasets = []
+        for f in resolved_paths:
+            ds_item = open_multidim_dataset(f, **md_kwargs)
+            if callable(preprocess):
+                ds_item = preprocess(ds_item)
+            datasets.append(ds_item)
         dataset = xr.concat(datasets, dim=concat_dim)
     else:
         eng = engine or "h5netcdf"
@@ -868,8 +925,9 @@ def pace_chla_to_image(data, output=None, backend=None, **kwargs):
 
     if active == "terrio":
         if output is not None:
+            disk_kwargs = {k: v for k, v in kwargs.items() if k != "dtype"}
             write_array_with_terrio(
-                data, output, dtype="float32", transpose=False, **kwargs
+                data, output, dtype="float32", transpose=False, **disk_kwargs
             )
             try:
                 return export_to_image(

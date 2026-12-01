@@ -12,6 +12,7 @@ SPDX-License-Identifier: MIT
 import os
 import platform
 import sys
+import tempfile
 import traceback
 
 import numpy as np
@@ -1030,6 +1031,19 @@ class HyperspectralDataset:
         self.bounds = (xMin, yMin, xMax, yMax)
         self.crs = f"EPSG:{epsg_code_number}"
 
+    def _use_terrio(self):
+        """Return True when terrio should be used for provider-owned I/O."""
+        if not HAS_TERRIO:
+            return False
+        if HAS_HYPERCOAST:
+            get_backend = getattr(hypercoast, "get_io_backend", None)
+            if callable(get_backend):
+                try:
+                    return get_backend() == "terrio"
+                except Exception as exc:
+                    _log(f"Could not query HyperCoast I/O backend: {exc}", LOG_WARNING)
+        return True
+
     def _load_generic(self):
         """Load generic hyperspectral data (GeoTIFF or NetCDF)."""
         try:
@@ -1037,7 +1051,7 @@ class HyperspectralDataset:
             _, ext = os.path.splitext(self.filepath.lower())
 
             if ext in [".tif", ".tiff"]:
-                if HAS_TERRIO:
+                if self._use_terrio():
                     import terrio.xarray  # noqa: F401
 
                     ds = xr.open_dataset(self.filepath, engine="terrio")
@@ -1094,7 +1108,7 @@ class HyperspectralDataset:
 
     def _open_dataset_with_fallback_engines(self, filepath, ext):
         """Open NetCDF/HDF datasets with multiple backend engines."""
-        engines = (["terrio"] if HAS_TERRIO else []) + [
+        engines = (["terrio"] if self._use_terrio() else []) + [
             None,
             "h5netcdf",
             "netcdf4",
@@ -1130,7 +1144,7 @@ class HyperspectralDataset:
 
     def _select_group_engine(self, filepath, required_groups):
         """Select a backend engine that can open root + all required groups."""
-        engines = (["terrio"] if HAS_TERRIO else []) + ["h5netcdf", "netcdf4"]
+        engines = (["terrio"] if self._use_terrio() else []) + ["h5netcdf", "netcdf4"]
 
         errors = []
         for engine in engines:
@@ -1563,8 +1577,8 @@ class HyperspectralDataset:
         :param bands: List of band indices to export
         :returns: Path to the created file
         """
-        if not HAS_RASTERIO:
-            raise ImportError("rasterio is required to export GeoTIFF")
+        if not HAS_RASTERIO and not HAS_TERRIO:
+            raise ImportError("terrio or rasterio is required to export GeoTIFF")
 
         if self.dataset is None:
             raise ValueError("No dataset loaded")
@@ -1609,9 +1623,18 @@ class HyperspectralDataset:
     def _export_with_hypercoast(self, output_path, wavelengths):
         """Export using hypercoast library."""
         image = None
+        direct_out = None
         try:
             if wavelengths is None:
                 wavelengths = [650, 550, 450]  # Default RGB
+
+            abs_out = os.path.abspath(output_path)
+            out_dir = os.path.dirname(abs_out)
+            if out_dir:
+                os.makedirs(out_dir, exist_ok=True)
+            fd, direct_out = tempfile.mkstemp(dir=out_dir or ".", suffix=".tif")
+            os.close(fd)
+            os.remove(direct_out)
 
             if self.data_type == "EMIT":
                 result = self._export_emit_with_runtime_hypercoast(
@@ -1619,7 +1642,9 @@ class HyperspectralDataset:
                 )
                 if result:
                     return result
-                image = hypercoast.emit_to_image(self.dataset, wavelengths=wavelengths)
+                image = hypercoast.emit_to_image(
+                    self.dataset, wavelengths=wavelengths, output=direct_out
+                )
 
             elif self.data_type == "PACE":
                 if "Rrs" not in self.dataset.data_vars:
@@ -1640,7 +1665,7 @@ class HyperspectralDataset:
                     self.dataset,
                     wavelengths=wavelengths,
                     method="nearest",
-                    output=output_path,
+                    output=direct_out,
                 )
 
             elif self._is_reader_data_type():
@@ -1652,7 +1677,7 @@ class HyperspectralDataset:
                     self.dataset,
                     wavelengths=wavelengths,
                     method="nearest",
-                    output=output_path,
+                    output=direct_out,
                 )
 
             else:
@@ -1662,7 +1687,8 @@ class HyperspectralDataset:
                     )
                 return self._export_fallback(output_path, wavelengths, None)
 
-            if os.path.isfile(output_path) and os.path.getsize(output_path) > 0:
+            if os.path.isfile(direct_out) and os.path.getsize(direct_out) > 0:
+                os.replace(direct_out, output_path)
                 return output_path
 
             # Fallback for legacy/mock converters returning an in-memory image object
@@ -1691,6 +1717,12 @@ class HyperspectralDataset:
             if self._requires_geolocation_export():
                 raise
             return self._export_fallback(output_path, wavelengths, None)
+        finally:
+            if direct_out and os.path.exists(direct_out):
+                try:
+                    os.remove(direct_out)
+                except OSError:
+                    pass  # nosec B110
 
     def _requires_geolocation_export(self):
         """Return whether generic bounding-box export would misplace the raster.
@@ -1747,7 +1779,7 @@ class HyperspectralDataset:
             xmax = float(np.nanmax(x_values))
             ymax = float(np.nanmax(y_values))
 
-            if HAS_TERRIO:
+            if self._use_terrio():
                 xres = (xmax - xmin) / width if width else 1.0
                 yres = -(ymax - ymin) / height if height else -1.0
                 terrio.Raster.from_array(
@@ -1762,6 +1794,8 @@ class HyperspectralDataset:
                     band_metadata=[{"description": variable}],
                 )
             else:
+                if not HAS_RASTERIO:
+                    raise ImportError("rasterio is required for legacy GeoTIFF export")
                 transform = from_bounds(xmin, ymin, xmax, ymax, width, height)
                 with rasterio.open(
                     output_path,
@@ -1954,7 +1988,7 @@ class HyperspectralDataset:
                 f"{float(wavelength):.2f} nm" for wavelength in selected_wavelengths
             ]
 
-        if HAS_TERRIO:
+        if self._use_terrio():
             xmin, ymin, xmax, ymax = bounds
             xres = (xmax - xmin) / width if width else 1.0
             yres = -(ymax - ymin) / height if height else -1.0
@@ -1975,6 +2009,8 @@ class HyperspectralDataset:
                 band_metadata=band_meta,
             )
         else:
+            if not HAS_RASTERIO:
+                raise ImportError("rasterio is required for legacy GeoTIFF export")
             transform = from_bounds(*bounds, width, height)
             with rasterio.open(
                 output_path,
@@ -2101,6 +2137,23 @@ class HyperspectralDataset:
                 f"Cannot reshape data to (bands, height, width); shape is {arr.shape}"
             )
         n_bands, height, width = arr.shape
+
+        if self._use_terrio():
+            xmin, ymin, xmax, ymax = (
+                self.bounds if self.bounds else (0.0, 0.0, float(width), float(height))
+            )
+            xres = (xmax - xmin) / width if width else 1.0
+            yres = -(ymax - ymin) / height if height else -1.0
+            terrio.Raster.from_array(
+                np.ascontiguousarray(arr.astype("float32")),
+                transform=(xmin, xres, 0.0, ymax, 0.0, yres),
+                crs=self.crs or "EPSG:4326",
+                nodata=nodata,
+            ).write(output_path, driver="GTiff", compress="DEFLATE")
+            return output_path
+
+        if not HAS_RASTERIO:
+            raise ImportError("terrio or rasterio is required to export GeoTIFF")
 
         # Create transform
         if self.bounds:

@@ -310,8 +310,8 @@ def get_crs(obj: Union[xr.Dataset, xr.DataArray]) -> Optional[str]:
     return None
 
 
-def get_transform(obj: Union[xr.Dataset, xr.DataArray]) -> Any:
-    """Extract an ``affine.Affine`` transform from an xarray object without requiring rioxarray."""
+def _stored_geotransform(obj: Union[xr.Dataset, xr.DataArray]) -> Any:
+    """Return the stored affine transform from ``spatial_ref``/``crs`` metadata if present."""
     from affine import Affine
 
     for key in ("spatial_ref", "crs"):
@@ -326,11 +326,70 @@ def get_transform(obj: Union[xr.Dataset, xr.DataArray]) -> Any:
                         )
                 except (TypeError, ValueError):
                     pass
+    if "transform" in obj.attrs:
+        t = obj.attrs["transform"]
+        if isinstance(t, Affine):
+            return t
+        if isinstance(t, (tuple, list)) and len(t) >= 6:
+            return Affine(*t[:6])
+    return None
+
+
+def get_transform(obj: Union[xr.Dataset, xr.DataArray]) -> Any:
+    """Extract an ``affine.Affine`` transform from an xarray object without requiring rioxarray.
+
+    Derives the transform from current 1-D regular-grid spatial coordinates so
+    spatial subsets (slices or strided views) reflect their actual origin and
+    resolution, while preserving stored transforms for rotated grids and stored
+    resolution for singleton dimensions.
+    """
+    from affine import Affine
+
+    stored = _stored_geotransform(obj)
+    if stored is not None and (stored.b != 0.0 or stored.d != 0.0):
+        return stored
+
+    x_dim, y_dim = _spatial_dim_names(obj)
+    if x_dim and y_dim and x_dim in obj.coords and y_dim in obj.coords:
+        xs = np.asarray(obj.coords[x_dim].values, dtype=np.float64)
+        ys = np.asarray(obj.coords[y_dim].values, dtype=np.float64)
+        if xs.ndim == 1 and ys.ndim == 1 and xs.size >= 1 and ys.size >= 1:
+            xres = (
+                float(xs[1] - xs[0])
+                if xs.size >= 2
+                else (float(stored.a) if stored is not None else None)
+            )
+            yres = (
+                float(ys[1] - ys[0])
+                if ys.size >= 2
+                else (float(stored.e) if stored is not None else None)
+            )
+            if xres is not None and yres is not None and xres != 0.0 and yres != 0.0:
+                # Preserve legacy unsliced datasets that store upper-left corners
+                # directly in x/y coordinates rather than pixel centers.
+                if (
+                    stored is not None
+                    and np.isclose(xs[0], stored.c, rtol=1e-7, atol=1e-7)
+                    and np.isclose(ys[0], stored.f, rtol=1e-7, atol=1e-7)
+                    and np.isclose(xres, stored.a, rtol=1e-7, atol=1e-7)
+                    and np.isclose(yres, stored.e, rtol=1e-7, atol=1e-7)
+                ):
+                    return stored
+                return Affine(
+                    xres,
+                    0.0,
+                    float(xs[0]) - xres / 2.0,
+                    0.0,
+                    yres,
+                    float(ys[0]) - yres / 2.0,
+                )
+
+    if stored is not None and stored != Affine.identity():
+        return stored
 
     if has_terrio():
         ensure_terrio_xarray()
         try:
-            x_dim, y_dim = _spatial_dim_names(obj)
             if x_dim and y_dim:
                 obj.terrio.set_spatial_dims(x_dim=x_dim, y_dim=y_dim, inplace=True)
             t = obj.terrio.transform()
@@ -346,24 +405,6 @@ def get_transform(obj: Union[xr.Dataset, xr.DataArray]) -> Any:
                 return t
         except Exception:
             pass
-
-    if "transform" in obj.attrs:
-        t = obj.attrs["transform"]
-        if isinstance(t, Affine):
-            return t
-        if isinstance(t, (tuple, list)) and len(t) >= 6:
-            return Affine(*t[:6])
-
-    x_dim, y_dim = _spatial_dim_names(obj)
-    if x_dim and y_dim and x_dim in obj.coords and y_dim in obj.coords:
-        xs = np.asarray(obj.coords[x_dim].values, dtype=np.float64)
-        ys = np.asarray(obj.coords[y_dim].values, dtype=np.float64)
-        if xs.ndim == 1 and ys.ndim == 1 and xs.size >= 2 and ys.size >= 2:
-            xres = float(xs[1] - xs[0])
-            yres = float(ys[1] - ys[0])
-            return Affine.translation(
-                float(xs[0]) - xres / 2.0, float(ys[0]) - yres / 2.0
-            ) * Affine.scale(xres, yres)
 
     return None
 
@@ -489,8 +530,8 @@ def write_array_with_terrio(
     final_crs = format_crs(crs) if crs is not None else detected_crs
     final_transform = transform if transform is not None else detected_transform
 
+    cellsize = kwargs.pop("cellsize", None)
     if final_transform is None:
-        cellsize = kwargs.pop("cellsize", None)
         if cellsize is None:
             final_transform = (0.0, 1.0, 0.0, float(arr.shape[-2]), 0.0, -1.0)
         else:
@@ -519,16 +560,27 @@ def write_array_with_terrio(
         write_kwargs["compress"] = str(compress).upper()
     if colormap is not None:
         write_kwargs["colormap"] = colormap
-    for key in (
+    supported_write_keys = {
         "tile_size",
         "bigtiff",
         "options",
         "band_metadata",
         "overviews",
         "metadata",
-    ):
+    }
+    for key in supported_write_keys:
         if key in kwargs and kwargs[key] is not None:
             write_kwargs[key] = kwargs[key]
+    unsupported = sorted(set(kwargs) - supported_write_keys)
+    if unsupported:
+        import warnings
+
+        warnings.warn(
+            f"terrio raster writer ignores unsupported keyword arguments: "
+            f"{unsupported}. Pass options=... or use backend='legacy'.",
+            UserWarning,
+            stacklevel=2,
+        )
 
     raster.write(out_path, **write_kwargs)
     return out_path
@@ -672,13 +724,39 @@ def write_dataset_netcdf_terrio(
     *,
     variable: Optional[str] = None,
 ) -> str:
-    """Write a spatial/hyperspectral ``xarray.Dataset`` to NetCDF-4 using ``terrio``."""
+    """Write a single-variable spatial ``xarray.Dataset`` to NetCDF via ``terrio``.
+
+    Raises:
+        ValueError: If the dataset contains multiple data variables or extra
+            non-spatial coordinates (such as ``wavelength``, ``fwhm``, or
+            ``elev``) that a single-raster NetCDF export would drop.
+    """
     import terrio
+
+    if variable is None:
+        if len(dataset.data_vars) != 1:
+            raise ValueError(
+                "terrio's raster NetCDF writer only supports single-variable datasets; "
+                f"found {list(dataset.data_vars)}. Install 'h5netcdf' or 'netCDF4' to "
+                "export full xarray.Datasets, or pass the source file path directly."
+            )
+        variable = next(iter(dataset.data_vars))
+
+    extra_coords = [
+        c
+        for c in dataset.coords
+        if c
+        not in ("x", "y", "latitude", "longitude", "lat", "lon", "spatial_ref", "crs")
+    ]
+    if extra_coords:
+        raise ValueError(
+            "terrio's raster NetCDF writer cannot preserve additional coordinates "
+            f"{extra_coords}. Install 'h5netcdf' or 'netCDF4' to export full "
+            "xarray.Datasets, or pass the source file path directly."
+        )
 
     out_path = Path(output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    if variable is None:
-        variable = next(iter(dataset.data_vars))
     da = dataset[variable]
     arr, crs, transform = _prepare_band_first_array(da, transpose=False)
     gt = (

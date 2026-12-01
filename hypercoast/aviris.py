@@ -518,6 +518,10 @@ def read_aviris(
     file_name = _source_name(filepath)
     is_netcdf = _is_netcdf_path(filepath) or _is_netcdf_path(file_name)
 
+    explicit_terrio = (
+        backend is not None and resolve_backend(backend) == "terrio"
+    ) or (backend is None and engine == "terrio")
+
     if backend is not None:
         use_terrio = resolve_backend(backend) == "terrio"
     elif engine is not None:
@@ -526,6 +530,18 @@ def read_aviris(
         use_terrio = False
     else:
         use_terrio = resolve_backend(None) == "terrio"
+
+    if explicit_terrio:
+        if storage_options:
+            raise ValueError(
+                "storage_options is not supported with the 'terrio' backend. "
+                "Use backend='legacy' (with fsspec/s3fs) when passing storage_options."
+            )
+        if not isinstance(filepath, str):
+            raise ValueError(
+                "File-like objects are not supported with the 'terrio' backend. "
+                "Pass a local path/URL or use backend='legacy'."
+            )
 
     if use_terrio and isinstance(filepath, str):
         from terrio import hyperspectral as hs

@@ -945,6 +945,7 @@ def test_cloud_to_cog_and_pca_with_terrio(tmp_path):
 
 def test_pure_terrio_mode_without_legacy_io_packages(tmp_path):
     """Verify HyperCoast reads and exports sensors with legacy C I/O packages blocked."""
+    import os
     import subprocess
     import sys
 
@@ -1012,13 +1013,118 @@ assert read_wyvern({str(wyvern_tif)!r})["reflectance"].shape == (3, 3, 23)
 assert wyvern_to_image({str(wyvern_tif)!r}, wavelengths=[799, 679, 570], output={str(tmp_path / 'p_wyvern.tif')!r})
 print("PURE_TERRIO_OK")
 """
+    child_env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("HYPERCOAST_IO_BACKEND", "HYPERCOAST_BACKEND")
+    }
     proc = subprocess.run(
         [sys.executable, "-c", script],
         capture_output=True,
         text=True,
         check=False,
+        env=child_env,
     )
     assert (
         proc.returncode == 0
     ), f"Pure terrio test failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     assert "PURE_TERRIO_OK" in proc.stdout
+
+
+def test_review_regressions(tmp_path):
+    """Regression checks for spatial subset transforms, option handling, and fallbacks."""
+    import io
+    import warnings
+
+    from affine import Affine
+
+    from hypercoast.common import open_dataset
+    from hypercoast.io_backend import (
+        write_array_with_terrio,
+        write_dataset_netcdf_terrio,
+    )
+    from hypercoast.pace import pace_chla_to_image
+
+    # 1. Spatial subset transform reflects sliced origin and strided resolution
+    wyv = tmp_path / "wyvern_dragonette-001_sub.tif"
+    terrio.Raster.from_array(
+        np.ones((23, 6, 6), dtype=np.float32),
+        (500000.0, 5.0, 0.0, 4100000.0, 0.0, -5.0),
+        crs="EPSG:32610",
+    ).write(str(wyv))
+    ds = read_wyvern(wyv, backend="terrio")
+    cropped = ds.isel(y=slice(2, 6), x=slice(1, 5))
+    assert get_transform(cropped) == Affine(5.0, 0.0, 500005.0, 0.0, -5.0, 4099990.0)
+    strided = ds.isel(y=slice(0, 6, 2), x=slice(0, 6, 2))
+    assert get_transform(strided) == Affine(10.0, 0.0, 499997.5, 0.0, -10.0, 4100002.5)
+
+    # 2. Multi-var / extra-coord Dataset is rejected instead of silently truncated
+    with pytest.raises(ValueError, match="cannot preserve additional coordinates"):
+        write_dataset_netcdf_terrio(ds, tmp_path / "incomplete.nc")
+
+    # 3. emit_to_netcdf preserves existing output when source path fails
+    existing_nc = tmp_path / "keep.nc"
+    existing_nc.write_bytes(b"existing-data")
+    with pytest.raises(Exception):
+        emit_to_netcdf(
+            str(tmp_path / "missing_emit.nc"), str(existing_nc), backend="terrio"
+        )
+    assert existing_nc.read_bytes() == b"existing-data"
+
+    # 4. Explicit terrio rejects storage_options and file-like objects in read_aviris
+    with pytest.raises(ValueError, match="storage_options"):
+        read_aviris(
+            "https://example.com/a.nc",
+            storage_options={"anon": True},
+            backend="terrio",
+        )
+    with pytest.raises(ValueError, match="File-like"):
+        read_aviris(io.BytesIO(b""), backend="terrio")
+
+    # 5. open_dataset re-raises ValueError when explicit engine is supplied
+    with pytest.raises(ValueError):
+        open_dataset(str(tmp_path / "nope.zarr"), engine="nonexistent_engine")
+
+    # 6. write_array_with_terrio warns on unsupported kwargs
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        write_array_with_terrio(
+            ds["reflectance"].isel(wavelength=[0, 1, 2]),
+            tmp_path / "warn_test.tif",
+            tiled=True,
+        )
+    assert any("unsupported keyword arguments" in str(w.message) for w in caught)
+
+    # 7. read_pace_chla honors preprocess callback and pace_chla_to_image accepts dtype
+    fp = tmp_path / "PACE_OCI.20240501.L3m.DAY.CHL.chlor_a.4km.nc"
+    xr.Dataset(
+        {
+            "chlor_a": (
+                ("lat", "lon"),
+                np.ones((2, 2), dtype=np.float32),
+                {"units": "mg m^-3"},
+            )
+        },
+        coords={"lat": [30.0, 29.0], "lon": [-90.0, -89.0]},
+    ).to_netcdf(fp)
+    chla = read_pace_chla(
+        [str(fp)],
+        backend="terrio",
+        preprocess=lambda d: d.assign(chlor_a=d["chlor_a"] * 10.0),
+    )
+    np.testing.assert_allclose(chla.values, np.ones((2, 2, 1), dtype=np.float32))
+    out_chla = tmp_path / "chla.tif"
+    pace_chla_to_image(chla, output=str(out_chla), dtype="float64", backend="terrio")
+    assert out_chla.exists()
+
+    # 8. Wyvern 5-band subset without wavelengths gets numbered-band fallback [1..5]
+    wyv5 = tmp_path / "wyvern_subset_5band.tif"
+    terrio.Raster.from_array(
+        np.ones((5, 3, 3), dtype=np.float32),
+        (500000.0, 5.0, 0.0, 4100000.0, 0.0, -5.0),
+        crs="EPSG:32610",
+    ).write(str(wyv5))
+    ds5 = read_wyvern(wyv5, backend="terrio")
+    assert ds5.coords["wavelength"].values.tolist() == [1, 2, 3, 4, 5]
+    spec5 = extract_wyvern(ds5, lat=37.046, lon=-123.0)
+    assert spec5.sizes["wavelength"] == 5

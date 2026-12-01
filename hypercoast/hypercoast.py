@@ -1272,8 +1272,8 @@ class Map(leafmap.Map):
         if array_args is None:
             array_args = {}
 
-        if isinstance(source, str):
-            xds = read_prisma(source, wavelengths=wavelengths, method=method)
+        if isinstance(source, (str, os.PathLike)):
+            xds = read_prisma(source)
         else:
             xds = source
 

@@ -64,6 +64,10 @@ def read_wyvern(
         dataset = cube_to_xarray(cube, dims="yxw", lazy=True)
         if wavelength_list is not None:
             dataset = dataset.assign_coords(wavelength=list(wavelength_list))
+        elif "wavelength" not in dataset.coords and "wavelength" in dataset.dims:
+            dataset = dataset.assign_coords(
+                wavelength=list(range(1, dataset.sizes["wavelength"] + 1))
+            )
         if wavelengths is not None:
             dataset = dataset.sel(wavelength=wavelengths, method=method, **kwargs)
         return dataset
