@@ -96,6 +96,8 @@ nav:
     - Report Issues: https://github.com/opengeos/HyperCoast/issues
     - Examples:
           - examples/overview.md
+          - examples/terrio_backend.ipynb
+          - examples/terrio_remote_streaming.ipynb
           - examples/acolite.ipynb
           - examples/acolite_emit.ipynb
           - examples/search_data.ipynb

@@ -14,19 +14,139 @@ which is licensed under the Apache License 2.0.
 Credits to the original authors, including Erik Bolch, Alex Leigh, and others.
 """
 
-import os
-from typing import Optional, Union
+from __future__ import annotations
 
-import geopandas as gpd
+import os
+from typing import TYPE_CHECKING, Any, Optional, Union
+
 import numpy as np
 import xarray as xr
 
+from .io_backend import (
+    attach_spatial_metadata,
+    cube_to_xarray,
+    ensure_terrio_xarray,
+    export_to_image,
+    open_multidim_dataset,
+    resolve_backend,
+)
+
+if TYPE_CHECKING:
+    import geopandas as gpd
+
+
+def _emit_granule_id(filepath: Any) -> str:
+    """Extract the EMIT granule identifier from a path or file-like object."""
+    if isinstance(filepath, (str, os.PathLike)):
+        path_str = os.fspath(filepath)
+        base = path_str.split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1]
+        return os.path.splitext(base)[0]
+    for attr in ("info",):
+        fn = getattr(filepath, attr, None)
+        if callable(fn):
+            try:
+                name = fn().get("name")
+                if name:
+                    return str(name).split("/")[-1].split(".")[0]
+            except Exception:
+                pass
+    for attr in ("path", "name"):
+        val = getattr(filepath, attr, None)
+        if val:
+            return str(val).split("/")[-1].split(".")[0]
+    return "emit_granule"
+
+
+def _normalize_multidim_emit_groups(
+    ds: xr.Dataset,
+    loc: xr.Dataset,
+    wvl: Optional[xr.Dataset],
+) -> tuple[xr.Dataset, xr.Dataset, Optional[xr.Dataset]]:
+    """Normalize synthetic HDF5 unnamed dims to EMIT NetCDF-4 dimension names."""
+    if "downtrack" not in ds.dims and ds.data_vars:
+        first_var = next(iter(ds.data_vars))
+        vdims = ds[first_var].dims
+        rename = {}
+        if len(vdims) >= 2:
+            rename[vdims[0]] = "downtrack"
+            rename[vdims[1]] = "crosstrack"
+        if len(vdims) >= 3:
+            rename[vdims[2]] = "bands"
+        if rename:
+            ds = ds.rename(rename)
+
+    loc_rename = {}
+    for name in ("lat", "lon", "elev"):
+        if name in loc:
+            dims = loc[name].dims
+            if len(dims) == 2 and dims != ("downtrack", "crosstrack"):
+                if dims[0] not in loc_rename:
+                    loc_rename[dims[0]] = "downtrack"
+                if dims[1] not in loc_rename:
+                    loc_rename[dims[1]] = "crosstrack"
+    for name in ("glt_x", "glt_y"):
+        if name in loc:
+            dims = loc[name].dims
+            if len(dims) == 2 and dims != ("ortho_y", "ortho_x"):
+                if dims[0] not in loc_rename:
+                    loc_rename[dims[0]] = "ortho_y"
+                if dims[1] not in loc_rename:
+                    loc_rename[dims[1]] = "ortho_x"
+    if loc_rename:
+        # Handle distinct unnamed dims per variable by rebuilding cleanly when needed
+        new_loc_vars = {}
+        for var_name, var in loc.variables.items():
+            if var_name in ("lat", "lon", "elev") and var.ndim == 2:
+                new_loc_vars[var_name] = (
+                    ("downtrack", "crosstrack"),
+                    var.values,
+                    var.attrs,
+                )
+            elif var_name in ("glt_x", "glt_y") and var.ndim == 2:
+                new_loc_vars[var_name] = (("ortho_y", "ortho_x"), var.values, var.attrs)
+            else:
+                new_loc_vars[var_name] = var
+        loc = xr.Dataset(new_loc_vars, attrs=loc.attrs)
+
+    if wvl is not None and "bands" not in wvl.dims:
+        new_wvl_vars = {}
+        for var_name, var in wvl.variables.items():
+            if var.ndim == 1:
+                new_wvl_vars[var_name] = (("bands",), var.values, var.attrs)
+            else:
+                new_wvl_vars[var_name] = var
+        wvl = xr.Dataset(new_wvl_vars, attrs=wvl.attrs)
+
+    return ds, loc, wvl
+
+
+def _can_use_terrio_emit_cube(
+    filepath: Any,
+    *,
+    ortho: bool,
+    qmask: Optional[np.ndarray],
+    unpacked_bmask: Optional[np.ndarray],
+) -> bool:
+    """Return True when the fast lazy terrio SpectralCube EMIT path applies."""
+    if not ortho or qmask is not None or unpacked_bmask is not None:
+        return False
+    if not isinstance(filepath, (str, os.PathLike)):
+        return False
+    granule_id = _emit_granule_id(filepath)
+    if any(
+        token in granule_id
+        for token in ("L2B_MIN_", "L2B_MINUNC", "L2A_MASK_", "L1B_OBS_")
+    ):
+        return False
+    return True
+
 
 def read_emit(
-    filepath: str,
+    filepath: Union[str, os.PathLike],
     ortho: Optional[bool] = True,
-    wavelengths: Union[tuple, list] = None,
+    wavelengths: Union[tuple, list, None] = None,
     method: Optional[str] = "nearest",
+    backend: Optional[str] = None,
     **kwargs,
 ) -> xr.Dataset:
     """
@@ -37,38 +157,78 @@ def read_emit(
         ortho (bool, optional): If True, the function will return an orthorectified dataset. Defaults to True.
         wavelengths (array-like, optional): The specific wavelengths to select. If None, all wavelengths are selected. Defaults to None.
         method (str, optional): The method to use for data selection. Defaults to "nearest".
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
         **kwargs: Additional keyword arguments to be passed to `xr.open_dataset`.
 
     Returns:
         xarray.Dataset: The dataset with new coordinates assigned.
 
     """
+    active = resolve_backend(backend)
 
     if ortho is True:
         return emit_xarray(
-            filepath, ortho=True, wavelengths=wavelengths, method=method, **kwargs
+            filepath,
+            ortho=True,
+            wavelengths=wavelengths,
+            method=method,
+            backend=active,
+            **kwargs,
         )
-    else:
-        ds = xr.open_dataset(filepath, **kwargs)
-        wvl = xr.open_dataset(filepath, group="sensor_band_parameters")
-        loc = xr.open_dataset(filepath, group="location")
-        ds = ds.assign_coords(
-            {
-                "downtrack": (["downtrack"], ds.downtrack.data),
-                "crosstrack": (["crosstrack"], ds.crosstrack.data),
-                **wvl.variables,
-                **loc.variables,
-            }
-        )
-        ds = ds.swap_dims({"bands": "wavelengths"})
-        del wvl
-        del loc
 
-        if wavelengths is not None:
-            ds = ds.sel(wavelengths=wavelengths, method=method)
+    if active == "terrio" and isinstance(filepath, (str, os.PathLike)):
+        supported_multidim_keys = {"mask_and_scale", "decode_coords"}
+        unsupported = sorted(set(kwargs) - supported_multidim_keys)
+        if unsupported:
+            if backend is not None:
+                raise ValueError(
+                    f"Unsupported keyword arguments for terrio read_emit: {unsupported}. "
+                    "Use backend='legacy' to pass xarray.open_dataset options."
+                )
+        else:
+            md_kwargs = {k: kwargs[k] for k in kwargs if k in supported_multidim_keys}
+            ds = open_multidim_dataset(filepath, **md_kwargs)
+            wvl = open_multidim_dataset(
+                filepath, group="sensor_band_parameters", **md_kwargs
+            )
+            loc = open_multidim_dataset(filepath, group="location", **md_kwargs)
+            ds, loc, wvl = _normalize_multidim_emit_groups(ds, loc, wvl)
+            ds = ds.assign_coords(
+                {
+                    "downtrack": (["downtrack"], np.arange(ds.sizes["downtrack"])),
+                    "crosstrack": (["crosstrack"], np.arange(ds.sizes["crosstrack"])),
+                    **wvl.variables,
+                    **loc.variables,
+                }
+            )
+            ds = ds.swap_dims({"bands": "wavelengths"})
+            if wavelengths is not None:
+                ds = ds.sel(wavelengths=wavelengths, method=method)
+            ds = ds.rename({"wavelengths": "wavelength"})
+            ds["wavelength"].attrs.setdefault("units", "nm")
+            return ds
 
-        ds = ds.rename({"wavelengths": "wavelength"})
-        return ds
+    ds = xr.open_dataset(filepath, **kwargs)
+    wvl = xr.open_dataset(filepath, group="sensor_band_parameters")
+    loc = xr.open_dataset(filepath, group="location")
+    ds = ds.assign_coords(
+        {
+            "downtrack": (["downtrack"], ds.downtrack.data),
+            "crosstrack": (["crosstrack"], ds.crosstrack.data),
+            **wvl.variables,
+            **loc.variables,
+        }
+    )
+    ds = ds.swap_dims({"bands": "wavelengths"})
+    del wvl
+    del loc
+
+    if wavelengths is not None:
+        ds = ds.sel(wavelengths=wavelengths, method=method)
+
+    ds = ds.rename({"wavelengths": "wavelength"})
+    return ds
 
 
 def plot_emit(
@@ -229,28 +389,106 @@ def viz_emit(
     return image
 
 
-def emit_to_netcdf(data: Union[xr.Dataset, str], output: str, **kwargs) -> None:
+def emit_to_netcdf(
+    data: Union[xr.Dataset, str, os.PathLike],
+    output: str,
+    backend: Optional[str] = None,
+    wavelengths: Optional[Union[list, tuple]] = None,
+    method: Optional[str] = "nearest",
+    **kwargs,
+) -> None:
     """
     Transposes an EMIT dataset and saves it as a NetCDF file.
 
     Args:
         data (xarray.Dataset or str): The dataset containing the EMIT data or the file path to the dataset.
         output (str): The file path where the NetCDF file will be saved.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
+        wavelengths (array-like, optional): Specific wavelengths to select when
+            exporting from a file path with the ``terrio`` backend.
+        method (str, optional): Wavelength selection method. Defaults to ``"nearest"``.
         **kwargs: Additional keyword arguments to be passed to `xarray.Dataset.to_netcdf`.
 
     """
-    if isinstance(data, str):
-        data = read_emit(data, ortho=True)
+    active = resolve_backend(backend)
+    if active == "terrio" and not kwargs:
+        if isinstance(data, (str, os.PathLike)):
+            import tempfile
 
-    ds_geo = data.transpose("wavelengths", "latitude", "longitude")
+            from terrio import hyperspectral as hs
+
+            out_path = os.path.abspath(str(output))
+            out_dir = os.path.dirname(out_path)
+            if out_dir:
+                os.makedirs(out_dir, exist_ok=True)
+            cube = hs.open_hyperspectral(data, sensor="emit", ortho=True)
+            wl_list = None
+            if wavelengths is not None:
+                wl_list = (
+                    [float(w) for w in wavelengths]
+                    if isinstance(wavelengths, (list, tuple, np.ndarray))
+                    else [float(wavelengths)]
+                )
+            fd, tmp_path = tempfile.mkstemp(dir=out_dir or ".", suffix=".nc")
+            os.close(fd)
+            os.remove(tmp_path)
+            try:
+                hs.to_netcdf(
+                    cube, tmp_path, wavelengths=wl_list, method=method or "nearest"
+                )
+                os.replace(tmp_path, out_path)
+            except Exception:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+                raise
+            return
+        if isinstance(data, xr.Dataset):
+            wvl_dim = "wavelengths" if "wavelengths" in data.dims else "wavelength"
+            ds_geo = (
+                data.transpose(wvl_dim, "latitude", "longitude")
+                if wvl_dim in data.dims
+                and "latitude" in data.dims
+                and "longitude" in data.dims
+                else data
+            )
+            try:
+                ds_geo.to_netcdf(output)
+                return
+            except ImportError as exc:
+                raise ImportError(
+                    "Exporting an in-memory xarray.Dataset to NetCDF requires an "
+                    "xarray NetCDF backend (install 'HyperCoast[legacy]' for h5netcdf/netCDF4), "
+                    "or pass the EMIT file path directly to emit_to_netcdf() to use terrio."
+                ) from exc
+            except ValueError as exc:
+                if "currently installed IO backends" in str(exc):
+                    raise ImportError(
+                        "Exporting an in-memory xarray.Dataset to NetCDF requires an "
+                        "xarray NetCDF backend (install 'HyperCoast[legacy]' for h5netcdf/netCDF4), "
+                        "or pass the EMIT file path directly to emit_to_netcdf() to use terrio."
+                    ) from exc
+                raise
+
+    if isinstance(data, (str, os.PathLike)):
+        data = read_emit(
+            data, ortho=True, wavelengths=wavelengths, method=method, backend=active
+        )
+
+    wvl_dim = "wavelengths" if "wavelengths" in data.dims else "wavelength"
+    if wvl_dim in data.dims and "latitude" in data.dims and "longitude" in data.dims:
+        ds_geo = data.transpose(wvl_dim, "latitude", "longitude")
+    else:
+        ds_geo = data
     ds_geo.to_netcdf(output, **kwargs)
 
 
 def emit_to_image(
-    data: Union[xr.Dataset, str],
+    data: Union[xr.Dataset, str, os.PathLike],
     wavelengths: Optional[Union[list, tuple]] = None,
     method: Optional[str] = "nearest",
     output: Optional[str] = None,
+    backend: Optional[str] = None,
     **kwargs,
 ):
     """
@@ -260,22 +498,64 @@ def emit_to_image(
         data (xarray.Dataset or str): The dataset containing the EMIT data or the file path to the dataset.
         wavelengths (array-like, optional): The specific wavelengths to select. If None, all wavelengths are selected. Defaults to None.
         method (str, optional): The method to use for data selection. Defaults to "nearest".
-        output (str, optional): The file path where the image will be saved. If None, the image will be returned as a PIL Image object. Defaults to None.
-        **kwargs: Additional keyword arguments to be passed to `leafmap.array_to_image`.
+        output (str, optional): The file path where the image will be saved. If None, the image will be returned as an in-memory raster object. Defaults to None.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
+        **kwargs: Additional keyword arguments to be passed to the raster writer or `leafmap.array_to_image`.
 
     Returns:
-        rasterio.Dataset or None: The image converted from the dataset. If `output` is provided, the image will be saved to the specified file and the function will return None.
+        rasterio.Dataset, terrio.Raster, str, or None: The image converted from the dataset or the output file path.
     """
-    from leafmap import array_to_image
+    active = resolve_backend(backend)
 
-    if isinstance(data, str):
-        data = read_emit(data, ortho=True)
+    if (
+        active == "terrio"
+        and output is not None
+        and isinstance(data, (str, os.PathLike))
+        and set(kwargs.keys()) <= {"driver", "compress"}
+    ):
+        from terrio import hyperspectral as hs
 
-    ds = data["reflectance"]
+        cube = hs.open_hyperspectral(data, sensor="emit", ortho=True)
+        wl_list = None
+        if wavelengths is not None:
+            wl_list = (
+                [float(w) for w in wavelengths]
+                if isinstance(wavelengths, (list, tuple, np.ndarray))
+                else [float(wavelengths)]
+            )
+        driver = kwargs.pop("driver", None) or (
+            "GTiff" if str(output).lower().endswith(".tiff") else "COG"
+        )
+        compress = kwargs.pop("compress", "DEFLATE")
+        out_dir = os.path.dirname(os.path.abspath(str(output)))
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
+        hs.to_image(
+            cube,
+            output,
+            wavelengths=wl_list,
+            method=method or "nearest",
+            driver=driver,
+            compress=str(compress).upper() if compress else None,
+        )
+        return str(output)
 
-    if wavelengths is not None:
-        ds = ds.sel(wavelength=wavelengths, method=method)
-    return array_to_image(ds, transpose=False, output=output, **kwargs)
+    if isinstance(data, (str, os.PathLike)):
+        data = read_emit(
+            data,
+            ortho=True,
+            wavelengths=wavelengths,
+            method=method,
+            backend=active,
+        )
+        ds = data["reflectance"]
+    else:
+        ds = data["reflectance"]
+        if wavelengths is not None:
+            ds = ds.sel(wavelength=wavelengths, method=method)
+
+    return export_to_image(ds, output=output, backend=active, transpose=False, **kwargs)
 
 
 ########### This source code below is adapted from the EMIT-Data-Resource repository ###########
@@ -283,12 +563,13 @@ def emit_to_image(
 
 
 def emit_xarray(
-    filepath: str,
+    filepath: Union[str, os.PathLike],
     ortho: Optional[bool] = False,
     qmask: Optional[np.ndarray] = None,
     unpacked_bmask: Optional[np.ndarray] = None,
     wavelengths: Optional[Union[tuple, list]] = None,
     method: Optional[str] = "nearest",
+    backend: Optional[str] = None,
 ) -> xr.Dataset:
     """
     Streamlines opening an EMIT dataset as an xarray.Dataset.
@@ -300,46 +581,90 @@ def emit_xarray(
         unpacked_bmask (numpy.ndarray, optional): A numpy array from the band_mask function that can be used to mask band-specific pixels that have been interpolated. Defaults to None.
         wavelengths (array-like, optional): The specific wavelengths to select. If None, all wavelengths are selected. Defaults to None.
         method (str, optional): The method to use for data selection. Defaults to "nearest".
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
 
     Returns:
         xarray.Dataset: An xarray.Dataset constructed based on the parameters provided.
     """
-    # Grab granule filename to check product
-    from fsspec.implementations.http import HTTPFile
-    from s3fs.core import S3File
+    active = resolve_backend(backend)
 
-    if isinstance(filepath, S3File):
-        granule_id = filepath.info()["name"].split("/", -1)[-1].split(".", -1)[0]
-    elif isinstance(filepath, HTTPFile):
-        granule_id = filepath.path.split("/", -1)[-1].split(".", -1)[0]
-    else:
-        granule_id = os.path.splitext(os.path.basename(filepath))[0]
+    if active == "terrio" and _can_use_terrio_emit_cube(
+        filepath, ortho=bool(ortho), qmask=qmask, unpacked_bmask=unpacked_bmask
+    ):
+        from terrio import hyperspectral as hs
 
-    # Read in Data as Xarray Datasets
-    engine, wvl_group = "h5netcdf", None
+        cube = hs.open_hyperspectral(filepath, sensor="emit", ortho=True)
+        select_post = None
+        if wavelengths is not None:
+            if isinstance(wavelengths, slice):
+                select_post = wavelengths
+            else:
+                wl_list = (
+                    [float(w) for w in wavelengths]
+                    if isinstance(wavelengths, (list, tuple, np.ndarray))
+                    else [float(wavelengths)]
+                )
+                cube = cube.select_wavelengths(wl_list, method=method or "nearest")
+        out_xr = cube_to_xarray(cube, dims="yxw", lazy=True, include_elevation=True)
+        if select_post is not None:
+            out_xr = out_xr.sel(wavelength=select_post)
+        if "wavelength" in out_xr.coords:
+            out_xr["wavelength"].attrs.setdefault("units", "nm")
+        out_xr.attrs.setdefault("granule_id", _emit_granule_id(filepath))
+        out_xr.attrs["Orthorectified"] = "True"
+        if "geotransform" in out_xr.attrs and isinstance(
+            out_xr.attrs["geotransform"], list
+        ):
+            out_xr.attrs["geotransform"] = np.asarray(
+                out_xr.attrs["geotransform"], dtype=np.float64
+            )
+        return out_xr
 
-    ds = xr.open_dataset(filepath, engine=engine)
-    loc = xr.open_dataset(filepath, engine=engine, group="location")
+    granule_id = _emit_granule_id(filepath)
 
     # Check if mineral dataset and read in groups (only ds/loc for minunc)
-
+    wvl_group = None
     if "L2B_MIN_" in granule_id:
         wvl_group = "mineral_metadata"
     elif "L2B_MINUNC" not in granule_id:
         wvl_group = "sensor_band_parameters"
 
-    wvl = None
-
-    if wvl_group:
-        wvl = xr.open_dataset(filepath, engine=engine, group=wvl_group)
+    if active == "terrio" and isinstance(filepath, (str, os.PathLike)):
+        ds = open_multidim_dataset(filepath)
+        loc = open_multidim_dataset(filepath, group="location")
+        wvl = open_multidim_dataset(filepath, group=wvl_group) if wvl_group else None
+        ds, loc, wvl = _normalize_multidim_emit_groups(ds, loc, wvl)
+        downtrack_coord = (
+            ds.downtrack.data
+            if "downtrack" in ds.coords
+            else np.arange(ds.sizes["downtrack"])
+        )
+        crosstrack_coord = (
+            ds.crosstrack.data
+            if "crosstrack" in ds.coords
+            else np.arange(ds.sizes["crosstrack"])
+        )
+    else:
+        # Legacy h5netcdf path
+        engine = "h5netcdf"
+        ds = xr.open_dataset(filepath, engine=engine)
+        loc = xr.open_dataset(filepath, engine=engine, group="location")
+        wvl = (
+            xr.open_dataset(filepath, engine=engine, group=wvl_group)
+            if wvl_group
+            else None
+        )
+        downtrack_coord = ds.downtrack.data
+        crosstrack_coord = ds.crosstrack.data
 
     # Building Flat Dataset from Components
     data_vars = {**ds.variables}
 
     # Format xarray coordinates based upon emit product (no wvl for mineral uncertainty)
     coords = {
-        "downtrack": (["downtrack"], ds.downtrack.data),
-        "crosstrack": (["crosstrack"], ds.crosstrack.data),
+        "downtrack": (["downtrack"], downtrack_coord),
+        "crosstrack": (["crosstrack"], crosstrack_coord),
         **loc.variables,
     }
 
@@ -352,14 +677,17 @@ def emit_xarray(
         "L2A_RFLUNCERT_": "wavelengths",
     }
 
-    # if band := product_band_map.get(next((k for k in product_band_map.keys() if k in granule_id), 'unknown'), None):
-    # coords['bands'] = wvl[band].data
-
-    if wvl:
+    if wvl is not None:
         coords = {**coords, **wvl.variables}
 
     out_xr = xr.Dataset(data_vars=data_vars, coords=coords, attrs=ds.attrs)
     out_xr.attrs["granule_id"] = granule_id
+    if "geotransform" in out_xr.attrs and isinstance(
+        out_xr.attrs["geotransform"], list
+    ):
+        out_xr.attrs["geotransform"] = np.asarray(
+            out_xr.attrs["geotransform"], dtype=np.float64
+        )
 
     if band := product_band_map.get(
         next((k for k in product_band_map.keys() if k in granule_id), "unknown"), None
@@ -367,25 +695,33 @@ def emit_xarray(
         if "minerals" in list(out_xr.dims):
             out_xr = out_xr.swap_dims({"minerals": band})
             out_xr = out_xr.rename({band: "mineral_name"})
-        else:
+        elif "bands" in list(out_xr.dims) and band in out_xr.coords:
             out_xr = out_xr.swap_dims({"bands": band})
 
     # Apply Quality and Band Masks, set fill values to NaN
     for var in list(ds.data_vars):
+        raw = np.asarray(out_xr[var].values)
+        if np.issubdtype(raw.dtype, np.floating):
+            arr = raw.copy()
+        else:
+            arr = raw.astype(np.float32)
         if qmask is not None:
-            out_xr[var].data[qmask == 1] = np.nan
+            arr[qmask == 1] = np.nan
         if unpacked_bmask is not None:
-            out_xr[var].data[unpacked_bmask == 1] = np.nan
-        out_xr[var].data[out_xr[var].data == -9999] = np.nan
+            arr[unpacked_bmask == 1] = np.nan
+        arr[arr == -9999] = np.nan
+        out_xr[var] = (out_xr[var].dims, arr, out_xr[var].attrs)
 
     if ortho is True:
         out_xr = ortho_xr(out_xr)
         out_xr.attrs["Orthorectified"] = "True"
 
-    if wavelengths is not None:
+    if wavelengths is not None and "wavelengths" in out_xr.coords:
         out_xr = out_xr.sel(wavelengths=wavelengths, method=method)
 
-    out_xr = out_xr.rename({"wavelengths": "wavelength"})
+    if "wavelengths" in out_xr.dims or "wavelengths" in out_xr.coords:
+        out_xr = out_xr.rename({"wavelengths": "wavelength"})
+        out_xr["wavelength"].attrs.setdefault("units", "nm")
     return out_xr
 
 
@@ -546,18 +882,31 @@ def ortho_xr(
     out_xr.coords["elev"].attrs = ds["elev"].attrs
 
     # Add Spatial Reference in recognizable format
-    out_xr.rio.write_crs(ds.spatial_ref, inplace=True)
+    attach_spatial_metadata(
+        out_xr,
+        crs=ds.spatial_ref,
+        geo_transform=ds.attrs.get("geotransform"),
+        x_dim="longitude",
+        y_dim="latitude",
+        set_crs_attr=False,
+    )
 
     return out_xr
 
 
-def quality_mask(filepath: str, quality_bands: list) -> np.ndarray:
+def quality_mask(
+    filepath: Union[str, os.PathLike],
+    quality_bands: list,
+    backend: Optional[str] = None,
+) -> np.ndarray:
     """
     Builds a single layer mask to apply based on the bands selected from an EMIT L2A Mask file.
 
     Args:
         filepath (str): An EMIT L2A Mask netCDF file.
         quality_bands (list): A list of bands (quality flags only) from the mask file that should be used in creation of mask.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
 
     Returns:
         numpy.ndarray: A numpy array that can be used with the emit_xarray function to apply a quality mask.
@@ -565,44 +914,66 @@ def quality_mask(filepath: str, quality_bands: list) -> np.ndarray:
     Raises:
         AttributeError: If the selected flags include a data band (5 or 6) not just flag bands.
     """
-    # Open Dataset
-    mask_ds = xr.open_dataset(filepath, engine="h5netcdf")
-    # Open Sensor band Group
-    mask_parameters_ds = xr.open_dataset(
-        filepath, engine="h5netcdf", group="sensor_band_parameters"
-    )
-    # Print Flags used
-    flags_used = mask_parameters_ds["mask_bands"].data[quality_bands]
-    print(f"Flags used: {flags_used}")
-    # Check for data bands and build mask
+    # Check for data bands first
     if any(x in quality_bands for x in [5, 6]):
         err_str = "Selected flags include a data band (5 or 6) not just flag bands"
         raise AttributeError(err_str)
-    else:
-        qmask = np.sum(mask_ds["mask"][:, :, quality_bands].values, axis=-1)
-        qmask[qmask > 1] = 1
+
+    active = resolve_backend(backend)
+    if active == "terrio" and isinstance(filepath, (str, os.PathLike)):
+        from terrio import hyperspectral as hs
+
+        mask_ds = open_multidim_dataset(filepath)
+        mask_parameters_ds = open_multidim_dataset(
+            filepath, group="sensor_band_parameters"
+        )
+        if "mask_bands" in mask_parameters_ds:
+            flags_used = mask_parameters_ds["mask_bands"].values[quality_bands]
+            print(f"Flags used: {flags_used}")
+        mask_arr = np.asarray(mask_ds["mask"].values, dtype=np.float32)
+        qmask = hs.build_emit_quality_mask(mask_arr, [int(b) for b in quality_bands])
+        return qmask.astype(np.float32)
+
+    # Legacy h5netcdf path
+    mask_ds = xr.open_dataset(filepath, engine="h5netcdf")
+    mask_parameters_ds = xr.open_dataset(
+        filepath, engine="h5netcdf", group="sensor_band_parameters"
+    )
+    flags_used = mask_parameters_ds["mask_bands"].data[quality_bands]
+    print(f"Flags used: {flags_used}")
+    qmask = np.sum(mask_ds["mask"][:, :, quality_bands].values, axis=-1)
+    qmask[qmask > 1] = 1
     return qmask
 
 
-def band_mask(filepath: str) -> np.ndarray:
+def band_mask(
+    filepath: Union[str, os.PathLike],
+    backend: Optional[str] = None,
+) -> np.ndarray:
     """
     Unpacks the packed band mask to apply to the dataset. Can be used manually or as an input in the emit_xarray() function.
 
     Args:
         filepath (str): An EMIT L2A Mask netCDF file.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
 
     Returns:
         numpy.ndarray: A numpy array that can be used with the emit_xarray function to apply a band mask.
     """
-    # Open Dataset
+    active = resolve_backend(backend)
+    if active == "terrio" and isinstance(filepath, (str, os.PathLike)):
+        from terrio import hyperspectral as hs
+
+        mask_ds = open_multidim_dataset(filepath, mask_and_scale=False)
+        bmask = np.asarray(mask_ds["band_mask"].values, dtype=np.uint8)
+        return hs.unpack_emit_band_mask(bmask, out_bands=285).astype(np.uint8)
+
+    # Legacy h5netcdf path
     mask_ds = xr.open_dataset(filepath, engine="h5netcdf")
-    # Open band_mask and convert to uint8
     bmask = mask_ds.band_mask.data.astype("uint8")
-    # Print Flags used
     unpacked_bmask = np.unpackbits(bmask, axis=-1)
-    # Remove bands > 285
     unpacked_bmask = unpacked_bmask[:, :, 0:285]
-    # Check for data bands and build mask
     return unpacked_bmask
 
 
@@ -635,7 +1006,11 @@ def envi_header(inputpath: str) -> str:
         return inputpath + ".hdr"
 
 
-def raw_spatial_crop(ds: xr.Dataset, shape: gpd) -> xr.Dataset:
+def raw_spatial_crop(
+    ds: xr.Dataset,
+    shape: gpd.GeoDataFrame,
+    backend: Optional[str] = None,
+) -> xr.Dataset:
     """
     Use a polygon to clip the file GLT, then a bounding box to crop the spatially raw data. Regions clipped in the GLT are set to 0 so a mask will be applied when
     used to orthorectify the data at a later point in a workflow.
@@ -643,27 +1018,42 @@ def raw_spatial_crop(ds: xr.Dataset, shape: gpd) -> xr.Dataset:
     Args:
         ds (xarray.Dataset): Raw spatial EMIT data (non-orthorectified) opened with the `emit_xarray` function.
         shape (geopandas.GeoDataFrame): A polygon opened with geopandas.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
 
     Returns:
         xarray.Dataset: A clipped GLT and raw spatial data clipped to a bounding box.
     """
+    active = resolve_backend(backend)
     # Reformat the GLT
     lon, lat = coord_vects(ds)
+    ortho_y_vals = (
+        ds.ortho_y.data if "ortho_y" in ds.coords else np.arange(ds.glt_x.shape[0])
+    )
+    ortho_x_vals = (
+        ds.ortho_x.data if "ortho_x" in ds.coords else np.arange(ds.glt_x.shape[1])
+    )
     data_vars = {
-        "glt_x": (["latitude", "longitude"], ds.glt_x.data),
-        "glt_y": (["latitude", "longitude"], ds.glt_y.data),
+        "glt_x": (["latitude", "longitude"], np.asarray(ds.glt_x.values)),
+        "glt_y": (["latitude", "longitude"], np.asarray(ds.glt_y.values)),
     }
     coords = {
         "latitude": (["latitude"], lat),
         "longitude": (["longitude"], lon),
-        "ortho_y": (["latitude"], ds.ortho_y.data),
-        "ortho_x": (["longitude"], ds.ortho_x.data),
+        "ortho_y": (["latitude"], ortho_y_vals),
+        "ortho_x": (["longitude"], ortho_x_vals),
     }
     glt_ds = xr.Dataset(data_vars=data_vars, coords=coords, attrs=ds.attrs)
-    glt_ds.rio.write_crs(glt_ds.spatial_ref, inplace=True)
-
-    # Clip the emit glt
-    clipped = glt_ds.rio.clip(shape.geometry.values, shape.crs, all_touched=True)
+    if active == "terrio":
+        ensure_terrio_xarray()
+        glt_ds.terrio.set_spatial_dims(
+            x_dim="longitude", y_dim="latitude", inplace=True
+        )
+        glt_ds.terrio.write_crs(glt_ds.spatial_ref, inplace=True)
+        clipped = glt_ds.terrio.clip(shape.geometry.values, shape.crs, all_touched=True)
+    else:
+        glt_ds.rio.write_crs(glt_ds.spatial_ref, inplace=True)
+        clipped = glt_ds.rio.clip(shape.geometry.values, shape.crs, all_touched=True)
 
     # Pull new geotransform from clipped glt
     clipped_gt = np.array(
@@ -726,13 +1116,19 @@ def is_adjacent(scene: str, same_orbit: list) -> bool:
     return all(b - a == 1 for a, b in zip(scene_nums[:-1], scene_nums[1:]))
 
 
-def merge_emit(datasets: dict, gdf: gpd.GeoDataFrame) -> xr.Dataset:
+def merge_emit(
+    datasets: dict,
+    gdf: gpd.GeoDataFrame,
+    backend: Optional[str] = None,
+) -> xr.Dataset:
     """
     Merges xarray datasets formatted using emit_xarray. Note: GDF may only work with a single geometry.
 
     Args:
         datasets (dict): A dictionary of xarray datasets formatted using emit_xarray.
         gdf (gpd.GeoDataFrame): A GeoDataFrame containing the geometry to be used for merging.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
 
     Returns:
         xarray.Dataset: A merged xarray dataset.
@@ -740,13 +1136,16 @@ def merge_emit(datasets: dict, gdf: gpd.GeoDataFrame) -> xr.Dataset:
     Raises:
         Exception: If there are inconsistencies in the 1D variables across datasets.
     """
-    from rioxarray.merge import merge_arrays
+    active = resolve_backend(backend)
+    if active == "terrio":
+        ensure_terrio_xarray()
+        from terrio.xarray import merge_arrays
+    else:
+        from rioxarray.merge import merge_arrays
 
     nested_data_arrays = {}
     # loop over datasets
     for dataset in datasets:
-        # create dictionary of arrays for each dataset
-
         # create dictionary of 1D variables, which should be consistent across datasets
         one_d_arrays = {}
 
@@ -763,11 +1162,9 @@ def merge_emit(datasets: dict, gdf: gpd.GeoDataFrame) -> xr.Dataset:
                     if item not in ["latitude", "longitude", "spatial_ref"]
                     and len(datasets[dataset][item].dims) == 1
                 ]
-                # print(one_dim)
                 for od in one_dim:
                     one_d_arrays[od] = datasets[dataset].coords[od].data
 
-                # Update format for merging - This could probably be improved
             da = datasets[dataset][var].reset_coords("elev", drop=False)
             da = da.rename({"latitude": "y", "longitude": "x"})
             if len(da.dims) == 3:
@@ -776,13 +1173,21 @@ def merge_emit(datasets: dict, gdf: gpd.GeoDataFrame) -> xr.Dataset:
                 da = da.drop_vars("elev")
                 da = da.to_array(name=var).squeeze("variable", drop=True)
                 da = da.transpose(da.dims[-1], da.dims[0], da.dims[1])
-                # print(da.dims)
             if var == "elev":
                 da = da.to_array(name=var).squeeze("variable", drop=True)
+            if active == "terrio":
+                da.terrio.set_spatial_dims(x_dim="x", y_dim="y", inplace=True)
+                if da.terrio.crs is None:
+                    src_crs = (
+                        datasets[dataset].terrio.crs
+                        or datasets[dataset].attrs.get("crs")
+                        or datasets[dataset].attrs.get("spatial_ref")
+                        or "EPSG:4326"
+                    )
+                    da.terrio.write_crs(src_crs, inplace=True)
             data_arrays[var] = da
             nested_data_arrays[dataset] = data_arrays
 
-            # Transpose the nested arrays dict. This is horrible to read, but works to pair up variables (ie mask) from the different granules
     transposed_dict = {
         inner_key: {
             outer_key: inner_dict[inner_key]
@@ -791,22 +1196,21 @@ def merge_emit(datasets: dict, gdf: gpd.GeoDataFrame) -> xr.Dataset:
         for inner_key in nested_data_arrays[next(iter(nested_data_arrays))]
     }
 
-    # remove some unused data
     del nested_data_arrays, data_arrays, da
 
-    # Merge the arrays using rioxarray.merge_arrays()
+    bounds = (
+        gdf.union_all().bounds if hasattr(gdf, "union_all") else gdf.unary_union.bounds
+    )
+
     merged = {}
     for _var in transposed_dict:
         merged[_var] = merge_arrays(
             list(transposed_dict[_var].values()),
-            bounds=gdf.unary_union.bounds,
+            bounds=bounds,
             nodata=np.nan,
         )
 
-    # Create a new xarray dataset from the merged arrays
-    # Create Merged Dataset
     merged_ds = xr.Dataset(data_vars=merged, coords=one_d_arrays)
-    # Rename x and y to longitude and latitude
     merged_ds = merged_ds.rename({"y": "latitude", "x": "longitude"})
     del transposed_dict, merged
     return merged_ds
@@ -858,7 +1262,9 @@ def ortho_browse(
     ortho_data[ortho_data == -1] = 0
     # Place in xarray.datarray
     da = xr.DataArray(ortho_data, dims=["band", "y", "x"], coords=coords)
-    da.rio.write_crs(spatial_ref, inplace=True)
+    attach_spatial_metadata(
+        da, crs=spatial_ref, x_dim="x", y_dim="y", set_crs_attr=False
+    )
     return da
 
 

@@ -2,24 +2,30 @@
 #
 # SPDX-License-Identifier: MIT
 
+import os
 from typing import Any, List, Optional, Tuple, Union
 
-import h5py
 import numpy as np
-import rioxarray  # noqa: F401 -- registers .rio accessor
 import xarray as xr
 from affine import Affine
-from leafmap import array_to_image
 
 from .common import convert_coords
+from .io_backend import (
+    cube_to_xarray,
+    export_to_image,
+    get_crs,
+    get_transform,
+    resolve_backend,
+)
 
 
 def read_prisma(
-    filepath: str,
+    filepath: Union[str, os.PathLike],
     wavelengths: Optional[List[float]] = None,
     method: str = "nearest",
+    backend: Optional[str] = None,
     **kwargs: Any,
-) -> Tuple[xr.Dataset, str, Affine, Tuple[float, float]]:
+) -> xr.Dataset:
     """
     Reads PRISMA hyperspectral Level-2 .he5 data and returns an xarray dataset with
     reflectance values, associated wavelengths, and geospatial metadata.
@@ -36,16 +42,59 @@ def read_prisma(
             all available wavelengths are included.
         method (str, optional): Method used when selecting wavelengths (e.g.,
             "nearest"). Defaults to "nearest".
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
         **kwargs (Any): Additional keyword arguments passed to wavelength
             selection.
 
     Returns:
-        Tuple[xr.Dataset, str, Affine, Tuple[float, float]]:
-            - An xarray.Dataset containing reflectance data with coordinates.
-            - The CRS as an EPSG string.
-            - The affine transform describing spatial referencing.
-            - The cell size as a tuple (x_res, y_res).
+        xr.Dataset: Dataset containing reflectance data with coordinates and CRS.
     """
+    active = resolve_backend(backend)
+    if active == "terrio":
+        from terrio import hyperspectral as hs
+
+        cube = hs.open_hyperspectral(filepath, sensor="prisma")
+        ds = cube_to_xarray(cube, dims="yxw", lazy=True)
+        ds["reflectance"].attrs.update(
+            {
+                "units": "unitless",
+                "_FillValue": np.nan,
+                "standard_name": "reflectance",
+                "long_name": "Combined atmospherically corrected surface reflectance",
+            }
+        )
+        if "wavelength" in ds.coords:
+            ds["wavelength"].attrs.update(
+                {"long_name": "center wavelength", "units": "nm"}
+            )
+        if "x" in ds.coords:
+            ds["x"].attrs.setdefault("units", "m")
+        if "y" in ds.coords:
+            ds["y"].attrs.setdefault("units", "m")
+
+        crs_str = get_crs(ds) or ds.attrs.get("crs")
+        global_atts = dict(ds.attrs)
+        global_atts["Conventions"] = "CF-1.6"
+        ds.attrs = dict(
+            units="unitless",
+            _FillValue=-9999,
+            grid_mapping="crs",
+            standard_name="reflectance",
+            long_name="atmospherically corrected surface reflectance",
+            crs=crs_str,
+        )
+        ds.attrs.update(global_atts)
+        if crs_str:
+            ds.attrs["crs"] = crs_str
+
+        if wavelengths is not None:
+            ds = ds.sel(wavelength=wavelengths, method=method, **kwargs)
+        return ds
+
+    import h5py
+    import rioxarray  # noqa: F401 -- registers .rio accessor
+
     with h5py.File(filepath, "r") as f:
         vnir_cube_path = "HDFEOS/SWATHS/PRS_L2D_HCO/Data Fields/VNIR_Cube"
         swir_cube_path = "HDFEOS/SWATHS/PRS_L2D_HCO/Data Fields/SWIR_Cube"
@@ -142,14 +191,18 @@ def read_prisma(
     )
     ds.attrs.update(global_atts)
 
+    if wavelengths is not None:
+        ds = ds.sel(wavelength=wavelengths, method=method, **kwargs)
+
     return ds
 
 
 def prisma_to_image(
-    dataset: Union[xr.Dataset, str],
+    dataset: Union[xr.Dataset, str, os.PathLike],
     wavelengths: Optional[np.ndarray] = None,
     method: str = "nearest",
     output: Optional[str] = None,
+    backend: Optional[str] = None,
     **kwargs: Any,
 ):
     """
@@ -168,47 +221,59 @@ def prisma_to_image(
             "nearest"). Defaults to "nearest".
         output (str, optional): File path to save the output raster. If None, a
             raster object will be returned instead of being saved. Defaults to None.
-        **kwargs (Any): Additional arguments passed to `leafmap.array_to_image`,
-            including data type (`dtype`), compression, and colormap.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
+        **kwargs (Any): Additional arguments passed to the raster writer or
+            `leafmap.array_to_image`, including data type (`dtype`), compression,
+            and colormap.
 
     Returns:
         Optional[rasterio.Dataset]: If `output` is None, returns the in-memory
         raster object created from the dataset. If `output` is provided, saves
         the raster to disk and returns the output file path.
     """
-    crs = dataset.rio.crs
-    transform = dataset.rio.transform()
+    active = resolve_backend(backend)
 
-    if isinstance(dataset, str):
-        dataset = read_prisma(dataset)
-
-    if wavelengths is not None:
+    if isinstance(dataset, (str, os.PathLike)):
+        dataset = read_prisma(
+            dataset, wavelengths=wavelengths, method=method, backend=active
+        )
+    elif wavelengths is not None:
         dataset = dataset.sel(wavelength=wavelengths, method=method)
 
-    resolution = (transform.a, transform.e)
+    crs = get_crs(dataset)
+    transform = get_transform(dataset)
+    resolution = (transform.a, transform.e) if transform is not None else None
 
     output_array = dataset["reflectance"].values
     if not np.any(np.isfinite(output_array)):
         print("Warning: All reflectance values are NaN. Output image will be blank.")
         return None
 
-    output_dtype = kwargs.get("dtype", np.float32)
+    output_dtype = kwargs.pop("dtype", np.float32)
 
     vmin, vmax = np.nanpercentile(output_array, (2, 98))
     output_array = np.clip(output_array, vmin, vmax)
 
     if output_dtype == np.uint8:
-        output_array = ((output_array - vmin) / (vmax - vmin) * 255).astype(np.uint8)
+        denom = vmax - vmin
+        if denom > 0:
+            output_array = ((output_array - vmin) / denom * 255).astype(np.uint8)
+        else:
+            output_array = np.zeros_like(output_array, dtype=np.uint8)
+        dtype_arg = np.uint8
     else:
-        kwargs["dtype"] = output_dtype
+        dtype_arg = output_dtype
 
-    result = array_to_image(
+    result = export_to_image(
         output_array,
         output=output,
+        backend=active,
         transpose=False,
         crs=crs,
         transform=transform,
         cellsize=resolution,
+        dtype=dtype_arg,
         **kwargs,
     )
 
@@ -241,10 +306,9 @@ def extract_prisma(
         xarray.DataArray: A 1D array containing the averaged reflectance values
         across wavelengths. If no matching pixels are found, returns NaN values.
     """
-    if dataset.rio.crs is None:
+    crs = get_crs(dataset)
+    if crs is None:
         raise ValueError("Dataset CRS not set. Please provide dataset with CRS info.")
-
-    crs = dataset.rio.crs.to_string()
 
     # Convert lat/lon to projected coords
     x_proj, y_proj = convert_coords([(lat, lon)], "epsg:4326", crs)[0]

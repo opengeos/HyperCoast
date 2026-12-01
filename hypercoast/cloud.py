@@ -91,6 +91,7 @@ def to_cog(
     data: xr.Dataset | xr.DataArray,
     output: str | Path,
     variable: Optional[str] = None,
+    backend: Optional[str] = None,
     **kwargs: Any,
 ) -> str:
     """Write a data array to a Cloud Optimized GeoTIFF.
@@ -99,11 +100,14 @@ def to_cog(
         data: Input dataset or data array.
         output: Output COG path.
         variable: Optional dataset variable.
-        **kwargs: Additional ``rioxarray.to_raster`` keyword arguments.
+        backend: Optional I/O backend (``"terrio"`` or ``"legacy"``).
+        **kwargs: Additional raster writer keyword arguments.
 
     Returns:
         str: Output path.
     """
+    from .io_backend import resolve_backend, write_array_with_terrio
+
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     if isinstance(data, xr.Dataset):
@@ -112,7 +116,10 @@ def to_cog(
         arr = data[variable]
     else:
         arr = data
-    arr.rio.to_raster(output, driver="COG", **kwargs)
+    if resolve_backend(backend) == "terrio":
+        write_array_with_terrio(arr, output, driver="COG", **kwargs)
+    else:
+        arr.rio.to_raster(output, driver="COG", **kwargs)
     return str(output)
 
 
