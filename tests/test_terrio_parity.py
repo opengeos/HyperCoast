@@ -1031,15 +1031,18 @@ print("PURE_TERRIO_OK")
     assert "PURE_TERRIO_OK" in proc.stdout
 
 
-def test_review_regressions(tmp_path):
+def test_review_regressions(tmp_path, monkeypatch):
     """Regression checks for spatial subset transforms, option handling, and fallbacks."""
     import io
+    import sys
     import warnings
 
     from affine import Affine
+    from terrio import hyperspectral as hs
 
     from hypercoast.common import open_dataset
     from hypercoast.io_backend import (
+        export_to_image,
         write_array_with_terrio,
         write_dataset_netcdf_terrio,
     )
@@ -1062,14 +1065,23 @@ def test_review_regressions(tmp_path):
     with pytest.raises(ValueError, match="cannot preserve additional coordinates"):
         write_dataset_netcdf_terrio(ds, tmp_path / "incomplete.nc")
 
-    # 3. emit_to_netcdf preserves existing output when source path fails
-    existing_nc = tmp_path / "keep.nc"
+    # 3. emit_to_netcdf preserves existing output and cleans temp files when write fails
+    emit_src = _make_emit_nc(tmp_path / "emit_atomic_src.nc")
+    out_dir = tmp_path / "atomic_out"
+    out_dir.mkdir()
+    existing_nc = out_dir / "keep.nc"
     existing_nc.write_bytes(b"existing-data")
-    with pytest.raises(Exception):
-        emit_to_netcdf(
-            str(tmp_path / "missing_emit.nc"), str(existing_nc), backend="terrio"
-        )
+
+    def _fail_partial_write(cube, target_path, *args, **kwargs):
+        Path(target_path).write_bytes(b"partial-corrupt")
+        raise RuntimeError("simulated disk full")
+
+    monkeypatch.setattr(hs, "to_netcdf", _fail_partial_write)
+    with pytest.raises(RuntimeError, match="simulated disk full"):
+        emit_to_netcdf(str(emit_src), str(existing_nc), backend="terrio")
     assert existing_nc.read_bytes() == b"existing-data"
+    assert [p.name for p in out_dir.glob("*.nc")] == ["keep.nc"]
+    monkeypatch.undo()
 
     # 4. Explicit terrio rejects storage_options and file-like objects in read_aviris
     with pytest.raises(ValueError, match="storage_options"):
@@ -1128,3 +1140,97 @@ def test_review_regressions(tmp_path):
     assert ds5.coords["wavelength"].values.tolist() == [1, 2, 3, 4, 5]
     spec5 = extract_wyvern(ds5, lat=37.046, lon=-123.0)
     assert spec5.sizes["wavelength"] == 5
+
+    # 9. open_dataset does not retry with terrio when legacy backend is active
+    called_engines = []
+
+    def _fake_open_dataset(path, engine=None, chunks=None, **kwargs):
+        called_engines.append(engine)
+        raise ValueError("simulated failure")
+
+    set_io_backend("legacy")
+    try:
+        monkeypatch.setattr(xr, "open_dataset", _fake_open_dataset)
+        with pytest.raises(ValueError, match="simulated failure"):
+            open_dataset(str(tmp_path / "dummy.nc"))
+    finally:
+        monkeypatch.undo()
+        set_io_backend("terrio")
+    assert "terrio" not in called_engines
+    assert called_engines == [None, "h5netcdf"]
+
+    # 10. Sliced legacy corner-anchored dataset keeps exact corner origin on terrio export
+    envi_path = _make_aviris_envi(tmp_path)
+    import rasterio
+
+    with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="FALSE"):
+        ds_legacy_aviris = read_aviris(envi_path, backend="legacy")
+    sliced_legacy = ds_legacy_aviris.isel(x=slice(2, 5), y=slice(1, 4))
+    t_orig = get_transform(ds_legacy_aviris)
+    t_sliced = get_transform(sliced_legacy)
+    assert t_sliced == Affine(
+        t_orig.a, 0.0, t_orig.c + 2 * t_orig.a, 0.0, t_orig.e, t_orig.f + 1 * t_orig.e
+    )
+    sliced_tif = tmp_path / "sliced_legacy_aviris.tif"
+    export_to_image(
+        sliced_legacy["reflectance"].isel(wavelength=0),
+        output=str(sliced_tif),
+        backend="terrio",
+    )
+    r_sliced = terrio.open_raster(str(sliced_tif))
+    assert r_sliced.transform == (
+        t_orig.c + 2 * t_orig.a,
+        t_orig.a,
+        0.0,
+        t_orig.f + 1 * t_orig.e,
+        0.0,
+        t_orig.e,
+    )
+
+    # 11. Explicit transform governs y-flip in write_array_with_terrio
+    arr_asc = xr.DataArray(
+        np.array([[1.0, 2.0], [3.0, 4.0]], dtype=np.float32),
+        dims=("y", "x"),
+        coords={"y": [10.0, 20.0], "x": [100.0, 110.0]},
+    )
+    explicit_north_up = Affine(10.0, 0.0, 95.0, 0.0, -10.0, 25.0)
+    out_nu = tmp_path / "explicit_north_up.tif"
+    write_array_with_terrio(arr_asc, out_nu, transform=explicit_north_up)
+    r_nu = terrio.open_raster(str(out_nu))
+    np.testing.assert_allclose(r_nu.read()[0], np.array([[1.0, 2.0], [3.0, 4.0]]))
+    assert r_nu.transform == (95.0, 10.0, 0.0, 25.0, 0.0, -10.0)
+
+    explicit_south_up = Affine(10.0, 0.0, 95.0, 0.0, 10.0, 5.0)
+    out_su = tmp_path / "explicit_south_up.tif"
+    write_array_with_terrio(arr_asc, out_su, transform=explicit_south_up)
+    r_su = terrio.open_raster(str(out_su))
+    np.testing.assert_allclose(r_su.read()[0], np.array([[3.0, 4.0], [1.0, 2.0]]))
+    assert r_su.transform == (95.0, 10.0, 0.0, 25.0, 0.0, -10.0)
+
+    # 12. QGIS grouped fallback loaders probe and read PACE/EMIT groups via terrio
+    qgis_root = str(Path(__file__).resolve().parents[1] / "qgis_plugin")
+    if qgis_root not in sys.path:
+        sys.path.insert(0, qgis_root)
+    from hypercoast_qgis.hyperspectral_provider import HyperspectralDataset
+
+    pace_src = _make_pace_nc(tmp_path / "pace_qgis_fallback.nc")
+    q_emit = HyperspectralDataset(str(emit_src), data_type="EMIT")
+    assert (
+        q_emit._select_group_engine(
+            str(emit_src), ["location", "sensor_band_parameters"]
+        )
+        == "terrio"
+    )
+    assert q_emit._load_emit_fallback() is True
+    assert q_emit.wavelengths is not None and len(q_emit.wavelengths) == 3
+
+    q_pace = HyperspectralDataset(str(pace_src), data_type="PACE")
+    assert (
+        q_pace._select_group_engine(
+            str(pace_src),
+            ["navigation_data", "geophysical_data", "sensor_band_parameters"],
+        )
+        == "terrio"
+    )
+    assert q_pace._load_pace_fallback() is True
+    assert q_pace.wavelengths is not None and len(q_pace.wavelengths) == 3

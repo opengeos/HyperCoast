@@ -365,16 +365,22 @@ def get_transform(obj: Union[xr.Dataset, xr.DataArray]) -> Any:
                 else (float(stored.e) if stored is not None else None)
             )
             if xres is not None and yres is not None and xres != 0.0 and yres != 0.0:
-                # Preserve legacy unsliced datasets that store upper-left corners
-                # directly in x/y coordinates rather than pixel centers.
-                if (
-                    stored is not None
-                    and np.isclose(xs[0], stored.c, rtol=1e-7, atol=1e-7)
-                    and np.isclose(ys[0], stored.f, rtol=1e-7, atol=1e-7)
-                    and np.isclose(xres, stored.a, rtol=1e-7, atol=1e-7)
-                    and np.isclose(yres, stored.e, rtol=1e-7, atol=1e-7)
-                ):
-                    return stored
+                # Preserve legacy datasets (unsliced or sliced) that store upper-left
+                # pixel corners directly in x/y coordinates rather than pixel centers.
+                if stored is not None and stored.a != 0.0 and stored.e != 0.0:
+                    x_off = (float(xs[0]) - float(stored.c)) / float(stored.a)
+                    y_off = (float(ys[0]) - float(stored.f)) / float(stored.e)
+                    if np.isclose(
+                        x_off, round(x_off), rtol=0.0, atol=1e-5
+                    ) and np.isclose(y_off, round(y_off), rtol=0.0, atol=1e-5):
+                        return Affine(
+                            xres,
+                            0.0,
+                            float(xs[0]),
+                            0.0,
+                            yres,
+                            float(ys[0]),
+                        )
                 return Affine(
                     xres,
                     0.0,
@@ -435,15 +441,18 @@ def _prepare_band_first_array(
     *,
     transpose: bool = False,
     dtype: Any = None,
+    transform: Any = None,
 ) -> Tuple[np.ndarray, Optional[str], Any]:
     """Normalize a 2-D or 3-D DataArray/ndarray to ``(rows, cols)`` or ``(bands, rows, cols)``."""
+    from affine import Affine
+
     crs = None
-    transform = None
+    detected_transform = None
     flip_y = False
 
     if isinstance(data, xr.DataArray):
         crs = get_crs(data)
-        transform = get_transform(data)
+        detected_transform = get_transform(data)
         x_dim, y_dim = _spatial_dim_names(data)
         if data.ndim == 2 and x_dim and y_dim:
             arr_da = data.transpose(y_dim, x_dim)
@@ -456,33 +465,41 @@ def _prepare_band_first_array(
                 # HyperCoast convention for raw arrays with transpose=False is (rows, cols, bands)
                 arr_da = xr.DataArray(np.moveaxis(np.asarray(arr_da.values), -1, 0))
         arr = np.asarray(arr_da.values)
-        if transform is not None and getattr(transform, "e", -1.0) > 0:
-            flip_y = True
     else:
         arr = np.asarray(data)
         if arr.ndim == 3 and not transpose:
             # leafmap.array_to_image(..., transpose=False) expects (rows, cols, bands)
             arr = np.moveaxis(arr, -1, 0)
 
-    if flip_y and transform is not None:
-        from affine import Affine
+    eff_transform = transform if transform is not None else detected_transform
+    if (
+        eff_transform is not None
+        and not isinstance(eff_transform, Affine)
+        and isinstance(eff_transform, (tuple, list))
+        and len(eff_transform) >= 6
+    ):
+        eff_transform = Affine(*(float(v) for v in eff_transform[:6]))
 
+    if eff_transform is not None and getattr(eff_transform, "e", -1.0) > 0:
+        flip_y = True
+
+    if flip_y and eff_transform is not None:
         rows = arr.shape[-2]
         arr = np.flip(arr, axis=-2).copy()
-        new_ymax = float(transform.f) + float(transform.e) * rows
-        transform = Affine(
-            float(transform.a),
-            float(transform.b),
-            float(transform.c),
-            float(transform.d),
-            -float(transform.e),
+        new_ymax = float(eff_transform.f) + float(eff_transform.e) * rows
+        eff_transform = Affine(
+            float(eff_transform.a),
+            float(eff_transform.b),
+            float(eff_transform.c),
+            float(eff_transform.d),
+            -float(eff_transform.e),
             new_ymax,
         )
 
     if dtype is not None:
         arr = arr.astype(np.dtype(dtype), copy=False)
 
-    return arr, crs, transform
+    return arr, crs, eff_transform
 
 
 def write_array_with_terrio(
@@ -524,11 +541,10 @@ def write_array_with_terrio(
         else:
             driver = "COG"
 
-    arr, detected_crs, detected_transform = _prepare_band_first_array(
-        data, transpose=transpose, dtype=dtype
+    arr, detected_crs, final_transform = _prepare_band_first_array(
+        data, transpose=transpose, dtype=dtype, transform=transform
     )
     final_crs = format_crs(crs) if crs is not None else detected_crs
-    final_transform = transform if transform is not None else detected_transform
 
     cellsize = kwargs.pop("cellsize", None)
     if final_transform is None:

@@ -809,11 +809,11 @@ class HyperspectralDataset:
             )
             _log(f"EMIT fallback selected engine={engine}", LOG_INFO)
 
-            ds = xr.open_dataset(self.filepath, engine=engine)
-            wvl = xr.open_dataset(
-                self.filepath, group="sensor_band_parameters", engine=engine
+            ds = self._open_group_dataset(self.filepath, engine)
+            wvl = self._open_group_dataset(
+                self.filepath, engine, group="sensor_band_parameters"
             )
-            loc = xr.open_dataset(self.filepath, group="location", engine=engine)
+            loc = self._open_group_dataset(self.filepath, engine, group="location")
 
             ds = ds.assign_coords(
                 {
@@ -870,16 +870,16 @@ class HyperspectralDataset:
             )
             _log(f"PACE fallback selected engine={engine}", LOG_INFO)
 
-            dataset = xr.open_dataset(
-                self.filepath, group="navigation_data", engine=engine
+            dataset = self._open_group_dataset(
+                self.filepath, engine, group="navigation_data"
             )
             dataset = dataset.set_coords(["latitude", "longitude"])
 
-            product = xr.open_dataset(
-                self.filepath, group="geophysical_data", engine=engine
+            product = self._open_group_dataset(
+                self.filepath, engine, group="geophysical_data"
             )
-            band_params = xr.open_dataset(
-                self.filepath, group="sensor_band_parameters", engine=engine
+            band_params = self._open_group_dataset(
+                self.filepath, engine, group="sensor_band_parameters"
             )
 
             dataset = xr.merge(
@@ -1142,6 +1142,16 @@ class HyperspectralDataset:
             + " | ".join(errors)
         )
 
+    def _open_group_dataset(self, filepath, engine, group=None):
+        """Open root or a named NetCDF/HDF5 group using the selected engine."""
+        if engine == "terrio":
+            from terrio.xarray import open_multidim
+
+            return open_multidim(filepath, group=group)
+        if group is None:
+            return xr.open_dataset(filepath, engine=engine)
+        return xr.open_dataset(filepath, group=group, engine=engine)
+
     def _select_group_engine(self, filepath, required_groups):
         """Select a backend engine that can open root + all required groups."""
         engines = (["terrio"] if self._use_terrio() else []) + ["h5netcdf", "netcdf4"]
@@ -1154,10 +1164,10 @@ class HyperspectralDataset:
                     f"Trying grouped dataset engine={engine} for file={filepath}",
                     LOG_INFO,
                 )
-                root = xr.open_dataset(filepath, engine=engine)
+                root = self._open_group_dataset(filepath, engine)
                 opened.append(root)
                 for group in required_groups:
-                    ds = xr.open_dataset(filepath, group=group, engine=engine)
+                    ds = self._open_group_dataset(filepath, engine, group=group)
                     opened.append(ds)
 
                 return engine
