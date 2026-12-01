@@ -562,6 +562,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../examples/terrio_backend/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrio backend
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/terrio_remote_streaming/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrio remote streaming
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../examples/acolite/" class="md-nav__link">
         
   
@@ -3890,7 +3946,13 @@ Defaults to "nearest".</p></td>
             <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
         <span class="p">)</span>
 
-        <span class="n">dataset2</span><span class="p">[</span><span class="s2">"toa_radiance"</span><span class="p">]</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">write_crs</span><span class="p">(</span><span class="s2">"EPSG:4326"</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">attach_spatial_metadata</span><span class="p">(</span>
+            <span class="n">dataset2</span><span class="p">[</span><span class="s2">"toa_radiance"</span><span class="p">],</span>
+            <span class="n">crs</span><span class="o">=</span><span class="s2">"EPSG:4326"</span><span class="p">,</span>
+            <span class="n">x_dim</span><span class="o">=</span><span class="s2">"x"</span><span class="p">,</span>
+            <span class="n">y_dim</span><span class="o">=</span><span class="s2">"y"</span><span class="p">,</span>
+            <span class="n">set_crs_attr</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+        <span class="p">)</span>
         <span class="k">return</span> <span class="n">dataset2</span>
 
     <span class="n">lat</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">latitude</span>
@@ -4007,7 +4069,13 @@ Defaults to "nearest".</p></td>
         <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
     <span class="p">)</span>
 
-    <span class="n">dataset2</span><span class="p">[</span><span class="s2">"toa_radiance"</span><span class="p">]</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">write_crs</span><span class="p">(</span><span class="s2">"EPSG:4326"</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">attach_spatial_metadata</span><span class="p">(</span>
+        <span class="n">dataset2</span><span class="p">[</span><span class="s2">"toa_radiance"</span><span class="p">],</span>
+        <span class="n">crs</span><span class="o">=</span><span class="s2">"EPSG:4326"</span><span class="p">,</span>
+        <span class="n">x_dim</span><span class="o">=</span><span class="s2">"longitude"</span><span class="p">,</span>
+        <span class="n">y_dim</span><span class="o">=</span><span class="s2">"latitude"</span><span class="p">,</span>
+        <span class="n">set_crs_attr</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="p">)</span>
 
     <span class="k">return</span> <span class="n">dataset2</span>
 </code></pre></div>
@@ -4023,7 +4091,7 @@ Defaults to "nearest".</p></td>
 
 
 <h2 id="hypercoast.tanager.read_tanager" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">read_tanager</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">bands</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">stac_url</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">fwhm</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">product</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">read_tanager</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">bands</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">stac_url</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">fwhm</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">product</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.tanager.read_tanager" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -4078,15 +4146,17 @@ from when the file does not contain it.</p></td>
         <td><code>wavelengths</code></td>
         <td><code>array-like</code></td>
         <td><p>Wavelengths in nanometers to use
-directly. Must have either the full cube band count or, when
-<code>bands</code> is also supplied, the number of selected bands.</p></td>
+directly. Must have either the full cube band count (interpreted in
+full-cube band order and sliced by <code>bands</code> when <code>bands</code> is
+supplied) or, when <code>bands</code> selects a strict subset of bands, the
+number of selected bands in selected order.</p></td>
         <td><code>None</code></td>
       </tr>
       <tr>
         <td><code>fwhm</code></td>
         <td><code>array-like</code></td>
         <td><p>Full width at half maximum in nanometers
-to use directly. Same length rules as <code>wavelengths</code>.</p></td>
+to use directly. Same length and ordering rules as <code>wavelengths</code>.</p></td>
         <td><code>None</code></td>
       </tr>
       <tr>
@@ -4094,6 +4164,13 @@ to use directly. Same length rules as <code>wavelengths</code>.</p></td>
         <td><code>str</code></td>
         <td><p>Force a specific product variant. One of
 <code>basic_radiance</code>, <code>ortho_radiance</code>, <code>basic_sr</code>, <code>ortho_sr</code>.</p></td>
+        <td><code>None</code></td>
+      </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
         <td><code>None</code></td>
       </tr>
       <tr>
@@ -4146,6 +4223,7 @@ for SR products, plus a <code>toa_radiance</code> alias), and <code>latitude</co
     <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
     <span class="n">fwhm</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
     <span class="n">product</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
     <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
 <span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Read Planet Tanager HDF5 hyperspectral data and return an xarray.Dataset.</span>
@@ -4170,12 +4248,16 @@ for SR products, plus a <code>toa_radiance</code> alias), and <code>latitude</co
 <span class="sd">        stac_url (str, optional): STAC item URL to source wavelength metadata</span>
 <span class="sd">            from when the file does not contain it.</span>
 <span class="sd">        wavelengths (array-like, optional): Wavelengths in nanometers to use</span>
-<span class="sd">            directly. Must have either the full cube band count or, when</span>
-<span class="sd">            ``bands`` is also supplied, the number of selected bands.</span>
+<span class="sd">            directly. Must have either the full cube band count (interpreted in</span>
+<span class="sd">            full-cube band order and sliced by ``bands`` when ``bands`` is</span>
+<span class="sd">            supplied) or, when ``bands`` selects a strict subset of bands, the</span>
+<span class="sd">            number of selected bands in selected order.</span>
 <span class="sd">        fwhm (array-like, optional): Full width at half maximum in nanometers</span>
-<span class="sd">            to use directly. Same length rules as ``wavelengths``.</span>
+<span class="sd">            to use directly. Same length and ordering rules as ``wavelengths``.</span>
 <span class="sd">        product (str, optional): Force a specific product variant. One of</span>
 <span class="sd">            ``basic_radiance``, ``ortho_radiance``, ``basic_sr``, ``ortho_sr``.</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
 <span class="sd">        **kwargs: Extra keyword arguments forwarded to ``xr.Dataset``.</span>
 
 <span class="sd">    Returns:</span>
@@ -4187,6 +4269,148 @@ for SR products, plus a <code>toa_radiance</code> alias), and <code>latitude</co
 <span class="sd">    Raises:</span>
 <span class="sd">        ValueError: If no 3-D hyperspectral cube can be located in the file.</span>
 <span class="sd">    """</span>
+    <span class="n">active</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">active</span> <span class="o">==</span> <span class="s2">"terrio"</span><span class="p">:</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">terrio</span><span class="w"> </span><span class="kn">import</span> <span class="n">hyperspectral</span> <span class="k">as</span> <span class="n">hs</span>
+
+        <span class="k">if</span> <span class="n">product</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">product</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_PRODUCT_VAR_NAME</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Unknown Tanager product '</span><span class="si">{</span><span class="n">product</span><span class="si">}</span><span class="s2">'. Expected one of "</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">_PRODUCT_VAR_NAME</span><span class="p">)</span><span class="si">}</span><span class="s2">."</span>
+            <span class="p">)</span>
+
+        <span class="n">cube</span> <span class="o">=</span> <span class="n">hs</span><span class="o">.</span><span class="n">open_hyperspectral</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">sensor</span><span class="o">=</span><span class="s2">"tanager"</span><span class="p">,</span> <span class="n">product</span><span class="o">=</span><span class="n">product</span><span class="p">)</span>
+        <span class="n">n_bands_total</span> <span class="o">=</span> <span class="n">cube</span><span class="o">.</span><span class="n">bands</span>
+        <span class="n">cube_attrs</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">cube</span><span class="o">.</span><span class="n">attributes</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">cube</span><span class="o">.</span><span class="n">attributes</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="p">{}</span>
+        <span class="n">detected_product</span> <span class="o">=</span> <span class="n">product</span> <span class="ow">or</span> <span class="n">cube_attrs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"product"</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">"basic_radiance"</span>
+        <span class="k">if</span> <span class="n">detected_product</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_PRODUCT_VAR_NAME</span><span class="p">:</span>
+            <span class="n">detected_product</span> <span class="o">=</span> <span class="s2">"basic_radiance"</span>
+        <span class="n">data_var_name</span> <span class="o">=</span> <span class="n">_PRODUCT_VAR_NAME</span><span class="p">[</span><span class="n">detected_product</span><span class="p">]</span>
+        <span class="n">stac_asset_key</span> <span class="o">=</span> <span class="n">_PRODUCT_STAC_ASSET</span><span class="p">[</span><span class="n">detected_product</span><span class="p">]</span>
+
+        <span class="n">wl_nm_full</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">cube</span><span class="o">.</span><span class="n">wavelengths_nm</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">cube</span><span class="o">.</span><span class="n">wavelengths_nm</span>
+            <span class="k">else</span> <span class="kc">None</span>
+        <span class="p">)</span>
+        <span class="n">fwhm_nm_full</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">cube</span><span class="o">.</span><span class="n">fwhm_nm</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span> <span class="k">if</span> <span class="n">cube</span><span class="o">.</span><span class="n">fwhm_nm</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="p">)</span>
+
+        <span class="k">if</span> <span class="n">bands</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">band_indices</span> <span class="o">=</span> <span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">i</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">n_bands_total</span><span class="p">)[</span><span class="n">bands</span><span class="p">]]</span>
+            <span class="n">cube_sel</span> <span class="o">=</span> <span class="n">cube</span><span class="o">.</span><span class="n">select_band_indices</span><span class="p">(</span><span class="n">band_indices</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">band_indices</span> <span class="o">=</span> <span class="kc">None</span>
+            <span class="n">cube_sel</span> <span class="o">=</span> <span class="n">cube</span>
+
+        <span class="n">n_bands_selected</span> <span class="o">=</span> <span class="n">cube_sel</span><span class="o">.</span><span class="n">bands</span>
+
+        <span class="n">swath</span> <span class="o">=</span> <span class="n">cube_sel</span><span class="o">.</span><span class="n">swath_coords</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">swath</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">lat</span><span class="p">,</span> <span class="n">lon</span> <span class="o">=</span> <span class="n">swath</span>
+            <span class="n">lat</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">lat</span><span class="p">)</span>
+            <span class="n">lon</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">lon</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">lat</span><span class="p">,</span> <span class="n">lon</span> <span class="o">=</span> <span class="n">_grid_latlon_terrio</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">cube_sel</span><span class="o">.</span><span class="n">rows</span><span class="p">,</span> <span class="n">cube_sel</span><span class="o">.</span><span class="n">cols</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">lat</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">lon</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="s2">"Could not locate Latitude/Longitude datasets in the Tanager HDF5 file."</span>
+            <span class="p">)</span>
+
+        <span class="k">def</span><span class="w"> </span><span class="nf">_apply_band_slice_terrio</span><span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="n">expected</span><span class="p">):</span>
+            <span class="k">if</span> <span class="n">values</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">return</span> <span class="kc">None</span>
+            <span class="n">arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">arr</span><span class="o">.</span><span class="n">size</span> <span class="o">==</span> <span class="n">expected</span> <span class="ow">and</span> <span class="n">band_indices</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">arr</span> <span class="o">=</span> <span class="n">arr</span><span class="p">[</span><span class="n">band_indices</span><span class="p">]</span>
+            <span class="k">return</span> <span class="n">arr</span>
+
+        <span class="n">wl_nm</span> <span class="o">=</span> <span class="n">_apply_band_slice_terrio</span><span class="p">(</span><span class="n">wl_nm_full</span><span class="p">,</span> <span class="n">n_bands_total</span><span class="p">)</span>
+        <span class="n">fwhm_nm</span> <span class="o">=</span> <span class="n">_apply_band_slice_terrio</span><span class="p">(</span><span class="n">fwhm_nm_full</span><span class="p">,</span> <span class="n">n_bands_total</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">wl_nm</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span><span class="o">.</span><span class="n">ravel</span><span class="p">()</span>
+            <span class="k">if</span> <span class="n">wl_nm</span><span class="o">.</span><span class="n">size</span> <span class="o">==</span> <span class="n">n_bands_total</span> <span class="ow">and</span> <span class="n">band_indices</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">wl_nm</span> <span class="o">=</span> <span class="n">wl_nm</span><span class="p">[</span><span class="n">band_indices</span><span class="p">]</span>
+            <span class="k">if</span> <span class="n">wl_nm</span><span class="o">.</span><span class="n">size</span> <span class="o">!=</span> <span class="n">n_bands_selected</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"`wavelengths` has length </span><span class="si">{</span><span class="n">wl_nm</span><span class="o">.</span><span class="n">size</span><span class="si">}</span><span class="s2"> but </span><span class="si">{</span><span class="n">n_bands_selected</span><span class="si">}</span><span class="s2"> "</span>
+                    <span class="sa">f</span><span class="s2">"bands are being read."</span>
+                <span class="p">)</span>
+
+        <span class="k">if</span> <span class="n">fwhm</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">fwhm_arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">fwhm</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span><span class="o">.</span><span class="n">ravel</span><span class="p">()</span>
+            <span class="k">if</span> <span class="n">fwhm_arr</span><span class="o">.</span><span class="n">size</span> <span class="o">==</span> <span class="n">n_bands_total</span> <span class="ow">and</span> <span class="n">band_indices</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">fwhm_arr</span> <span class="o">=</span> <span class="n">fwhm_arr</span><span class="p">[</span><span class="n">band_indices</span><span class="p">]</span>
+            <span class="k">if</span> <span class="n">fwhm_arr</span><span class="o">.</span><span class="n">size</span> <span class="o">!=</span> <span class="n">n_bands_selected</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"`fwhm` has length </span><span class="si">{</span><span class="n">fwhm_arr</span><span class="o">.</span><span class="n">size</span><span class="si">}</span><span class="s2"> but </span><span class="si">{</span><span class="n">n_bands_selected</span><span class="si">}</span><span class="s2"> "</span>
+                    <span class="sa">f</span><span class="s2">"bands are being read."</span>
+                <span class="p">)</span>
+            <span class="n">fwhm_nm</span> <span class="o">=</span> <span class="n">fwhm_arr</span>
+
+        <span class="k">if</span> <span class="n">wl_nm</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">stac_url</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">wl_stac</span><span class="p">,</span> <span class="n">fwhm_stac</span> <span class="o">=</span> <span class="n">_read_wavelengths_from_stac</span><span class="p">(</span><span class="n">stac_url</span><span class="p">,</span> <span class="n">stac_asset_key</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">wl_stac</span><span class="o">.</span><span class="n">size</span> <span class="o">!=</span> <span class="n">n_bands_total</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"STAC item reports </span><span class="si">{</span><span class="n">wl_stac</span><span class="o">.</span><span class="n">size</span><span class="si">}</span><span class="s2"> bands but the data cube has "</span>
+                    <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">n_bands_total</span><span class="si">}</span><span class="s2"> bands."</span>
+                <span class="p">)</span>
+            <span class="n">wl_nm</span> <span class="o">=</span> <span class="n">_apply_band_slice_terrio</span><span class="p">(</span><span class="n">wl_stac</span><span class="p">,</span> <span class="n">n_bands_total</span><span class="p">)</span>
+            <span class="n">fwhm_nm</span> <span class="o">=</span> <span class="n">_apply_band_slice_terrio</span><span class="p">(</span><span class="n">fwhm_stac</span><span class="p">,</span> <span class="n">n_bands_total</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="n">wl_nm</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+                <span class="s2">"No wavelength metadata found in the Tanager HDF5 file and no "</span>
+                <span class="s2">"`stac_url` or `wavelengths` supplied; falling back to integer "</span>
+                <span class="s2">"band indices. Pass `wavelengths` or `stac_url` for physical nm "</span>
+                <span class="s2">"values."</span><span class="p">,</span>
+                <span class="ne">UserWarning</span><span class="p">,</span>
+                <span class="n">stacklevel</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+            <span class="p">)</span>
+            <span class="n">wl_nm</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">n_bands_selected</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="n">fwhm_nm</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">fwhm_nm</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">full</span><span class="p">(</span><span class="n">n_bands_selected</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">)</span>
+
+        <span class="n">ensure_terrio_xarray</span><span class="p">()</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">terrio.hyperspectral._xarray</span><span class="w"> </span><span class="kn">import</span> <span class="n">SpectralCubeBackendArray</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">xarray.core</span><span class="w"> </span><span class="kn">import</span> <span class="n">indexing</span>
+
+        <span class="n">backend_arr</span> <span class="o">=</span> <span class="n">SpectralCubeBackendArray</span><span class="p">(</span><span class="n">cube_sel</span><span class="p">,</span> <span class="s2">"wyx"</span><span class="p">)</span>
+        <span class="n">data_var</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">Variable</span><span class="p">(</span>
+            <span class="p">(</span><span class="s2">"wavelength"</span><span class="p">,</span> <span class="s2">"y"</span><span class="p">,</span> <span class="s2">"x"</span><span class="p">),</span> <span class="n">indexing</span><span class="o">.</span><span class="n">LazilyIndexedArray</span><span class="p">(</span><span class="n">backend_arr</span><span class="p">)</span>
+        <span class="p">)</span>
+
+        <span class="n">ds</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">(</span>
+            <span class="n">data_vars</span><span class="o">=</span><span class="p">{</span><span class="n">data_var_name</span><span class="p">:</span> <span class="n">data_var</span><span class="p">},</span>
+            <span class="n">coords</span><span class="o">=</span><span class="p">{</span>
+                <span class="s2">"wavelength"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"wavelength"</span><span class="p">,</span> <span class="n">wl_nm</span><span class="p">),</span>
+                <span class="s2">"fwhm"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"wavelength"</span><span class="p">,</span> <span class="n">fwhm_nm</span><span class="p">),</span>
+                <span class="s2">"latitude"</span><span class="p">:</span> <span class="p">((</span><span class="s2">"y"</span><span class="p">,</span> <span class="s2">"x"</span><span class="p">),</span> <span class="n">lat</span><span class="p">),</span>
+                <span class="s2">"longitude"</span><span class="p">:</span> <span class="p">((</span><span class="s2">"y"</span><span class="p">,</span> <span class="s2">"x"</span><span class="p">),</span> <span class="n">lon</span><span class="p">),</span>
+            <span class="p">},</span>
+            <span class="n">attrs</span><span class="o">=</span><span class="p">{</span>
+                <span class="s2">"source"</span><span class="p">:</span> <span class="s2">"Planet Tanager HDF5"</span><span class="p">,</span>
+                <span class="s2">"product"</span><span class="p">:</span> <span class="n">detected_product</span><span class="p">,</span>
+                <span class="s2">"stac_item"</span><span class="p">:</span> <span class="n">stac_url</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
+                <span class="s2">"data_var"</span><span class="p">:</span> <span class="n">data_var_name</span><span class="p">,</span>
+            <span class="p">},</span>
+            <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
+        <span class="p">)</span>
+
+        <span class="k">if</span> <span class="p">(</span>
+            <span class="n">data_var_name</span> <span class="o">==</span> <span class="s2">"surface_reflectance"</span>
+            <span class="ow">and</span> <span class="s2">"toa_radiance"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">data_vars</span>
+        <span class="p">):</span>
+            <span class="n">ds</span><span class="p">[</span><span class="s2">"toa_radiance"</span><span class="p">]</span> <span class="o">=</span> <span class="n">ds</span><span class="p">[</span><span class="s2">"surface_reflectance"</span><span class="p">]</span>
+
+        <span class="k">return</span> <span class="n">ds</span>
+
+    <span class="kn">import</span><span class="w"> </span><span class="nn">h5py</span>
+
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">and</span> <span class="n">filepath</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"https://"</span><span class="p">):</span>
         <span class="n">filepath</span> <span class="o">=</span> <span class="n">download_file</span><span class="p">(</span><span class="n">filepath</span><span class="p">)</span>
 
@@ -4967,14 +5191,14 @@ the GeoDataFrame. Defaults to False.</p></td>
 
 
 <h2 id="hypercoast.tanager.tanager_to_image" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">tanager_to_image</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">bands</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">row_range</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">col_range</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">tanager_to_image</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">bands</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">row_range</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">col_range</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.tanager.tanager_to_image" class="headerlink" title="Permanent link">&para;</a></h2>
 
     <div class="doc doc-contents ">
 
-      <p>Converts an Tanager dataset to an image.</p>
+      <p>Converts a Tanager dataset to an image.</p>
 
 <p><strong>Parameters:</strong></p>
 <table>
@@ -4990,7 +5214,7 @@ the GeoDataFrame. Defaults to False.</p></td>
       <tr>
         <td><code>dataset</code></td>
         <td><code>xarray.Dataset or str</code></td>
-        <td><p>The dataset containing the EMIT data or the file path to the dataset.</p></td>
+        <td><p>The dataset containing the Tanager data or the file path to the dataset.</p></td>
         <td><em>required</em></td>
       </tr>
       <tr>
@@ -5026,13 +5250,20 @@ the GeoDataFrame. Defaults to False.</p></td>
       <tr>
         <td><code>output</code></td>
         <td><code>str</code></td>
-        <td><p>The file path where the image will be saved. If None, the image will be returned as a PIL Image object. Defaults to None.</p></td>
+        <td><p>The file path where the image will be saved. If None, the image will be returned as an in-memory raster object. Defaults to None.</p></td>
+        <td><code>None</code></td>
+      </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
         <td><code>None</code></td>
       </tr>
       <tr>
         <td><code>**kwargs</code></td>
         <td></td>
-        <td><p>Additional keyword arguments to be passed to <code>leafmap.array_to_image</code>.</p></td>
+        <td><p>Additional keyword arguments to be passed to the raster writer or <code>leafmap.array_to_image</code>.</p></td>
         <td><code>{}</code></td>
       </tr>
   </tbody>
@@ -5047,8 +5278,8 @@ the GeoDataFrame. Defaults to False.</p></td>
   </thead>
   <tbody>
     <tr>
-      <td><code>rasterio.Dataset or None</code></td>
-      <td><p>The image converted from the dataset. If <code>output</code> is provided, the image will be saved to the specified file and the function will return None.</p></td>
+      <td><code>rasterio.Dataset, terrio.Raster, str, or None</code></td>
+      <td><p>The image converted from the dataset or the output path.</p></td>
     </tr>
   </tbody>
 </table>
@@ -5062,28 +5293,31 @@ the GeoDataFrame. Defaults to False.</p></td>
     <span class="n">row_range</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
     <span class="n">col_range</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
     <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
     <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
 <span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
-<span class="sd">    Converts an Tanager dataset to an image.</span>
+<span class="sd">    Converts a Tanager dataset to an image.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">        dataset (xarray.Dataset or str): The dataset containing the EMIT data or the file path to the dataset.</span>
+<span class="sd">        dataset (xarray.Dataset or str): The dataset containing the Tanager data or the file path to the dataset.</span>
 <span class="sd">        bands (array-like, optional): The specific band indices to select. Defaults to None.</span>
 <span class="sd">        wavelengths (array-like, optional): The specific wavelength values to select. Takes priority over bands. Defaults to None.</span>
 <span class="sd">        method (str, optional): The method to use for data interpolation. Defaults to "nearest".</span>
 <span class="sd">        row_range (tuple, optional): Row range (start_row, end_row) to subset the data. Defaults to None.</span>
 <span class="sd">        col_range (tuple, optional): Column range (start_col, end_col) to subset the data. Defaults to None.</span>
-<span class="sd">        output (str, optional): The file path where the image will be saved. If None, the image will be returned as a PIL Image object. Defaults to None.</span>
-<span class="sd">        **kwargs: Additional keyword arguments to be passed to `leafmap.array_to_image`.</span>
+<span class="sd">        output (str, optional): The file path where the image will be saved. If None, the image will be returned as an in-memory raster object. Defaults to None.</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
+<span class="sd">        **kwargs: Additional keyword arguments to be passed to the raster writer or `leafmap.array_to_image`.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        rasterio.Dataset or None: The image converted from the dataset. If `output` is provided, the image will be saved to the specified file and the function will return None.</span>
+<span class="sd">        rasterio.Dataset, terrio.Raster, str, or None: The image converted from the dataset or the output path.</span>
 <span class="sd">    """</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">leafmap</span><span class="w"> </span><span class="kn">import</span> <span class="n">array_to_image</span>
+    <span class="n">active</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
 
-    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-        <span class="n">dataset</span> <span class="o">=</span> <span class="n">read_tanager</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">bands</span><span class="o">=</span><span class="n">bands</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
+        <span class="n">dataset</span> <span class="o">=</span> <span class="n">read_tanager</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">bands</span><span class="o">=</span><span class="n">bands</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="n">active</span><span class="p">)</span>
 
     <span class="n">grid</span> <span class="o">=</span> <span class="n">grid_tanager</span><span class="p">(</span>
         <span class="n">dataset</span><span class="p">,</span>
@@ -5095,9 +5329,11 @@ the GeoDataFrame. Defaults to False.</p></td>
     <span class="p">)</span>
 
     <span class="n">data</span> <span class="o">=</span> <span class="n">grid</span><span class="p">[</span><span class="s2">"toa_radiance"</span><span class="p">]</span>
-    <span class="n">data</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">write_crs</span><span class="p">(</span><span class="s2">"EPSG:4326"</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">attach_spatial_metadata</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">crs</span><span class="o">=</span><span class="s2">"EPSG:4326"</span><span class="p">,</span> <span class="n">set_crs_attr</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 
-    <span class="k">return</span> <span class="n">array_to_image</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">transpose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="n">output</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">export_to_image</span><span class="p">(</span>
+        <span class="n">data</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="n">output</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="n">active</span><span class="p">,</span> <span class="n">transpose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span>
+    <span class="p">)</span>
 </code></pre></div>
         </details>
     </div>

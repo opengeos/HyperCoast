@@ -562,6 +562,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../examples/terrio_backend/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrio backend
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/terrio_remote_streaming/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrio remote streaming
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../examples/acolite/" class="md-nav__link">
         
   
@@ -3159,7 +3215,7 @@ original authors.</p>
 <span class="sd">        xarray.DataArray: The extracted data.</span>
 <span class="sd">    """</span>
 
-    <span class="n">crs</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"crs"</span><span class="p">]</span>
+    <span class="n">crs</span> <span class="o">=</span> <span class="n">get_crs</span><span class="p">(</span><span class="n">ds</span><span class="p">)</span> <span class="ow">or</span> <span class="n">ds</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"crs"</span><span class="p">]</span>
 
     <span class="n">x</span><span class="p">,</span> <span class="n">y</span> <span class="o">=</span> <span class="n">convert_coords</span><span class="p">([[</span><span class="n">lat</span><span class="p">,</span> <span class="n">lon</span><span class="p">]],</span> <span class="s2">"epsg:4326"</span><span class="p">,</span> <span class="n">crs</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
 
@@ -3183,7 +3239,7 @@ original authors.</p>
 
 
 <h2 id="hypercoast.neon.list_neon_datasets" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">list_neon_datasets</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">print_node</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">list_neon_datasets</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">print_node</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.neon.list_neon_datasets" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -3216,11 +3272,22 @@ original authors.</p>
 If False, prints the name of each dataset. Defaults to False.</p></td>
         <td><code>False</code></td>
       </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
+        <td><code>None</code></td>
+      </tr>
   </tbody>
 </table>
         <details class="quote">
           <summary>Source code in <code>hypercoast/neon.py</code></summary>
-          <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">list_neon_datasets</span><span class="p">(</span><span class="n">filepath</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">print_node</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+          <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">list_neon_datasets</span><span class="p">(</span>
+    <span class="n">filepath</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">],</span>
+    <span class="n">print_node</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Lists all the datasets in an HDF5 file.</span>
 
@@ -3228,23 +3295,39 @@ If False, prints the name of each dataset. Defaults to False.</p></td>
 <span class="sd">        filepath (str): The path to the HDF5 file.</span>
 <span class="sd">        print_node (bool, optional): If True, prints the node object of each dataset.</span>
 <span class="sd">            If False, prints the name of each dataset. Defaults to False.</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
 <span class="sd">    """</span>
+    <span class="n">active</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">active</span> <span class="o">==</span> <span class="s2">"terrio"</span><span class="p">:</span>
+        <span class="kn">import</span><span class="w"> </span><span class="nn">terrio</span>
 
-    <span class="n">f</span> <span class="o">=</span> <span class="n">h5py</span><span class="o">.</span><span class="n">File</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="s2">"r"</span><span class="p">)</span>
+        <span class="n">md</span> <span class="o">=</span> <span class="n">terrio</span><span class="o">.</span><span class="n">open_multidim</span><span class="p">(</span><span class="n">filepath</span><span class="p">)</span>
+        <span class="n">entries</span><span class="p">:</span> <span class="nb">list</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="n">_walk_multidim_datasets</span><span class="p">(</span><span class="n">md</span><span class="o">.</span><span class="n">info</span><span class="p">()[</span><span class="s2">"root"</span><span class="p">],</span> <span class="n">entries</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">path</span><span class="p">,</span> <span class="n">shape</span><span class="p">,</span> <span class="n">dtype</span> <span class="ow">in</span> <span class="n">entries</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">print_node</span><span class="p">:</span>
+                <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'&lt;Dataset "</span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s1">": shape </span><span class="si">{</span><span class="n">shape</span><span class="si">}</span><span class="s1">, type "</span><span class="si">{</span><span class="n">dtype</span><span class="si">}</span><span class="s1">"&gt;'</span><span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="nb">print</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
+        <span class="k">return</span>
 
-    <span class="k">if</span> <span class="n">print_node</span><span class="p">:</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">h5py</span>
 
-        <span class="k">def</span><span class="w"> </span><span class="nf">list_dataset</span><span class="p">(</span><span class="n">_</span><span class="p">,</span> <span class="n">node</span><span class="p">):</span>
-            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">node</span><span class="p">,</span> <span class="n">h5py</span><span class="o">.</span><span class="n">Dataset</span><span class="p">):</span>
-                <span class="nb">print</span><span class="p">(</span><span class="n">node</span><span class="p">)</span>
+    <span class="k">with</span> <span class="n">h5py</span><span class="o">.</span><span class="n">File</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="s2">"r"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">print_node</span><span class="p">:</span>
 
-    <span class="k">else</span><span class="p">:</span>
+            <span class="k">def</span><span class="w"> </span><span class="nf">list_dataset</span><span class="p">(</span><span class="n">_</span><span class="p">,</span> <span class="n">node</span><span class="p">):</span>
+                <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">node</span><span class="p">,</span> <span class="n">h5py</span><span class="o">.</span><span class="n">Dataset</span><span class="p">):</span>
+                    <span class="nb">print</span><span class="p">(</span><span class="n">node</span><span class="p">)</span>
 
-        <span class="k">def</span><span class="w"> </span><span class="nf">list_dataset</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">node</span><span class="p">):</span>
-            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">node</span><span class="p">,</span> <span class="n">h5py</span><span class="o">.</span><span class="n">Dataset</span><span class="p">):</span>
-                <span class="nb">print</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
 
-    <span class="n">f</span><span class="o">.</span><span class="n">visititems</span><span class="p">(</span><span class="n">list_dataset</span><span class="p">)</span>
+            <span class="k">def</span><span class="w"> </span><span class="nf">list_dataset</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">node</span><span class="p">):</span>
+                <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">node</span><span class="p">,</span> <span class="n">h5py</span><span class="o">.</span><span class="n">Dataset</span><span class="p">):</span>
+                    <span class="nb">print</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+
+        <span class="n">f</span><span class="o">.</span><span class="n">visititems</span><span class="p">(</span><span class="n">list_dataset</span><span class="p">)</span>
 </code></pre></div>
         </details>
     </div>
@@ -3258,7 +3341,7 @@ If False, prints the name of each dataset. Defaults to False.</p></td>
 
 
 <h2 id="hypercoast.neon.neon_to_image" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">neon_to_image</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">neon_to_image</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.neon.neon_to_image" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -3303,14 +3386,21 @@ Defaults to "nearest".</p></td>
         <td><code>output</code></td>
         <td><code>str</code></td>
         <td><p>The file path where the image will be saved. If
-None, the image will be returned as a PIL Image object. Defaults to None.</p></td>
+None, the image will be returned as an in-memory raster object. Defaults to None.</p></td>
+        <td><code>None</code></td>
+      </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
         <td><code>None</code></td>
       </tr>
       <tr>
         <td><code>**kwargs</code></td>
         <td><code>Any</code></td>
-        <td><p>Additional keyword arguments to be passed to
-<code>leafmap.array_to_image</code>.</p></td>
+        <td><p>Additional keyword arguments to be passed to the raster
+writer or <code>leafmap.array_to_image</code>.</p></td>
         <td><code>{}</code></td>
       </tr>
   </tbody>
@@ -3326,19 +3416,19 @@ None, the image will be returned as a PIL Image object. Defaults to None.</p></t
   <tbody>
     <tr>
       <td><code>Optional[rasterio.Dataset]</code></td>
-      <td><p>The image converted from the dataset. If
-    <code>output</code> is provided, the image will be saved to the specified file
-    and the function will return None.</p></td>
+      <td><p>The image converted from the dataset, or the
+    output file path.</p></td>
     </tr>
   </tbody>
 </table>
         <details class="quote">
           <summary>Source code in <code>hypercoast/neon.py</code></summary>
           <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">neon_to_image</span><span class="p">(</span>
-    <span class="n">dataset</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
+    <span class="n">dataset</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">],</span>
     <span class="n">wavelengths</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">method</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"nearest"</span><span class="p">,</span>
     <span class="n">output</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
 <span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
@@ -3352,28 +3442,32 @@ None, the image will be returned as a PIL Image object. Defaults to None.</p></t
 <span class="sd">        method (str, optional): The method to use for data interpolation.</span>
 <span class="sd">            Defaults to "nearest".</span>
 <span class="sd">        output (str, optional): The file path where the image will be saved. If</span>
-<span class="sd">            None, the image will be returned as a PIL Image object. Defaults to None.</span>
-<span class="sd">        **kwargs (Any): Additional keyword arguments to be passed to</span>
-<span class="sd">            `leafmap.array_to_image`.</span>
+<span class="sd">            None, the image will be returned as an in-memory raster object. Defaults to None.</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
+<span class="sd">        **kwargs (Any): Additional keyword arguments to be passed to the raster</span>
+<span class="sd">            writer or `leafmap.array_to_image`.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        Optional[rasterio.Dataset]: The image converted from the dataset. If</span>
-<span class="sd">            `output` is provided, the image will be saved to the specified file</span>
-<span class="sd">            and the function will return None.</span>
+<span class="sd">        Optional[rasterio.Dataset]: The image converted from the dataset, or the</span>
+<span class="sd">            output file path.</span>
 <span class="sd">    """</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">leafmap</span><span class="w"> </span><span class="kn">import</span> <span class="n">array_to_image</span>
+    <span class="n">active</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
 
-    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-        <span class="n">dataset</span> <span class="o">=</span> <span class="n">read_neon</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">)</span>
-
-    <span class="k">if</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
+        <span class="n">dataset</span> <span class="o">=</span> <span class="n">read_neon</span><span class="p">(</span>
+            <span class="n">dataset</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="n">active</span>
+        <span class="p">)</span>
+    <span class="k">elif</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">sel</span><span class="p">(</span><span class="n">wavelength</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">)</span>
 
-    <span class="k">return</span> <span class="n">array_to_image</span><span class="p">(</span>
+    <span class="k">return</span> <span class="n">export_to_image</span><span class="p">(</span>
         <span class="n">dataset</span><span class="p">[</span><span class="s2">"reflectance"</span><span class="p">],</span>
         <span class="n">output</span><span class="o">=</span><span class="n">output</span><span class="p">,</span>
+        <span class="n">backend</span><span class="o">=</span><span class="n">active</span><span class="p">,</span>
         <span class="n">transpose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
         <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span>
+        <span class="n">crs</span><span class="o">=</span><span class="n">get_crs</span><span class="p">(</span><span class="n">dataset</span><span class="p">),</span>
         <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
     <span class="p">)</span>
 </code></pre></div>
@@ -3389,7 +3483,7 @@ None, the image will be returned as a PIL Image object. Defaults to None.</p></t
 
 
 <h2 id="hypercoast.neon.read_neon" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">read_neon</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">read_neon</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.neon.read_neon" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -3430,6 +3524,13 @@ all wavelengths are selected. Defaults to None.</p></td>
         <td><code>&#39;nearest&#39;</code></td>
       </tr>
       <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
+        <td><code>None</code></td>
+      </tr>
+      <tr>
         <td><code>**kwargs</code></td>
         <td><code>Any</code></td>
         <td><p>Additional arguments to pass to the selection method.</p></td>
@@ -3455,9 +3556,10 @@ all wavelengths are selected. Defaults to None.</p></td>
         <details class="quote">
           <summary>Source code in <code>hypercoast/neon.py</code></summary>
           <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read_neon</span><span class="p">(</span>
-    <span class="n">filepath</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">filepath</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">],</span>
     <span class="n">wavelengths</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">method</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"nearest"</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
@@ -3469,11 +3571,32 @@ all wavelengths are selected. Defaults to None.</p></td>
 <span class="sd">            all wavelengths are selected. Defaults to None.</span>
 <span class="sd">        method (str, optional): The method to use for selection. Defaults to</span>
 <span class="sd">            "nearest".</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
 <span class="sd">        **kwargs (Any): Additional arguments to pass to the selection method.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        xr.Dataset: The dataset containing the reflectance data.</span>
 <span class="sd">    """</span>
+    <span class="n">active</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">active</span> <span class="o">==</span> <span class="s2">"terrio"</span><span class="p">:</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">terrio</span><span class="w"> </span><span class="kn">import</span> <span class="n">hyperspectral</span> <span class="k">as</span> <span class="n">hs</span>
+
+        <span class="n">cube</span> <span class="o">=</span> <span class="n">hs</span><span class="o">.</span><span class="n">open_hyperspectral</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">sensor</span><span class="o">=</span><span class="s2">"neon"</span><span class="p">)</span>
+        <span class="n">dataset</span> <span class="o">=</span> <span class="n">cube_to_xarray</span><span class="p">(</span><span class="n">cube</span><span class="p">,</span> <span class="n">dims</span><span class="o">=</span><span class="s2">"yxw"</span><span class="p">,</span> <span class="n">lazy</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="k">if</span> <span class="s2">"wavelength"</span> <span class="ow">in</span> <span class="n">dataset</span><span class="o">.</span><span class="n">coords</span><span class="p">:</span>
+            <span class="n">rounded_wl</span> <span class="o">=</span> <span class="p">[</span><span class="nb">round</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">num</span><span class="p">),</span> <span class="mi">2</span><span class="p">)</span> <span class="k">for</span> <span class="n">num</span> <span class="ow">in</span> <span class="n">dataset</span><span class="p">[</span><span class="s2">"wavelength"</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">]</span>
+            <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">assign_coords</span><span class="p">(</span><span class="n">wavelength</span><span class="o">=</span><span class="n">rounded_wl</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">cube</span><span class="o">.</span><span class="n">geo_transform</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">gt</span> <span class="o">=</span> <span class="n">cube</span><span class="o">.</span><span class="n">geo_transform</span>
+            <span class="n">dataset</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"transform"</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">gt</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">gt</span><span class="p">[</span><span class="mi">2</span><span class="p">],</span> <span class="n">gt</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">gt</span><span class="p">[</span><span class="mi">4</span><span class="p">],</span> <span class="n">gt</span><span class="p">[</span><span class="mi">5</span><span class="p">],</span> <span class="n">gt</span><span class="p">[</span><span class="mi">3</span><span class="p">])</span>
+        <span class="n">dataset</span><span class="p">[</span><span class="s2">"reflectance"</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">dataset</span><span class="o">.</span><span class="n">attrs</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">sel</span><span class="p">(</span><span class="n">wavelength</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">dataset</span>
+
+    <span class="kn">import</span><span class="w"> </span><span class="nn">h5py</span>
+
     <span class="k">with</span> <span class="n">h5py</span><span class="o">.</span><span class="n">File</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="s2">"r"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
         <span class="c1"># Extract site code dynamically from NEON HDF file metadata</span>
         <span class="c1"># At the root of `keys` NEON stores the site code, which is the `root` folder at the [0] index of object `keys`</span>

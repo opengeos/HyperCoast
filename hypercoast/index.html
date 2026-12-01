@@ -562,6 +562,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../examples/terrio_backend/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrio backend
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/terrio_remote_streaming/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrio remote streaming
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../examples/acolite/" class="md-nav__link">
         
   
@@ -3714,8 +3770,6 @@ Map            (<span title="leafmap.leafmap.Map">Map</span>)
 
 <span class="sd">        """</span>
 
-        <span class="kn">import</span><span class="w"> </span><span class="nn">rioxarray</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">rxr</span>
-
         <span class="k">if</span> <span class="n">array_args</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">array_args</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="k">if</span> <span class="n">open_args</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
@@ -3742,7 +3796,11 @@ Map            (<span title="leafmap.leafmap.Map">Map</span>)
         <span class="p">)</span>
 
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-            <span class="n">da</span> <span class="o">=</span> <span class="n">rxr</span><span class="o">.</span><span class="n">open_rasterio</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="o">**</span><span class="n">open_args</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">resolve_backend</span><span class="p">()</span> <span class="o">==</span> <span class="s2">"terrio"</span> <span class="ow">and</span> <span class="n">has_terrio</span><span class="p">():</span>
+                <span class="kn">from</span><span class="w"> </span><span class="nn">terrio.xarray</span><span class="w"> </span><span class="kn">import</span> <span class="n">open_rasterio</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="kn">from</span><span class="w"> </span><span class="nn">rioxarray</span><span class="w"> </span><span class="kn">import</span> <span class="n">open_rasterio</span>
+            <span class="n">da</span> <span class="o">=</span> <span class="n">open_rasterio</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="o">**</span><span class="n">open_args</span><span class="p">)</span>
             <span class="n">dims</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">dims</span>
             <span class="n">da</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="n">dims</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">dims</span><span class="p">[</span><span class="mi">2</span><span class="p">],</span> <span class="n">dims</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
 
@@ -3769,8 +3827,7 @@ Map            (<span title="leafmap.leafmap.Map">Map</span>)
         <span class="n">open_args</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
         <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
     <span class="p">):</span>
-        <span class="kn">import</span><span class="w"> </span><span class="nn">rioxarray</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">rxr</span>
-        <span class="kn">from</span><span class="w"> </span><span class="nn">leafmap</span><span class="w"> </span><span class="kn">import</span> <span class="n">array_to_image</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">.io_backend</span><span class="w"> </span><span class="kn">import</span> <span class="n">export_to_image</span>
 
         <span class="k">if</span> <span class="n">array_args</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">array_args</span> <span class="o">=</span> <span class="p">{}</span>
@@ -3779,7 +3836,11 @@ Map            (<span title="leafmap.leafmap.Map">Map</span>)
             <span class="n">open_args</span> <span class="o">=</span> <span class="p">{}</span>
 
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-            <span class="n">da</span> <span class="o">=</span> <span class="n">rxr</span><span class="o">.</span><span class="n">open_rasterio</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="o">**</span><span class="n">open_args</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">resolve_backend</span><span class="p">()</span> <span class="o">==</span> <span class="s2">"terrio"</span> <span class="ow">and</span> <span class="n">has_terrio</span><span class="p">():</span>
+                <span class="kn">from</span><span class="w"> </span><span class="nn">terrio.xarray</span><span class="w"> </span><span class="kn">import</span> <span class="n">open_rasterio</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="kn">from</span><span class="w"> </span><span class="nn">rioxarray</span><span class="w"> </span><span class="kn">import</span> <span class="n">open_rasterio</span>
+            <span class="n">da</span> <span class="o">=</span> <span class="n">open_rasterio</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="o">**</span><span class="n">open_args</span><span class="p">)</span>
             <span class="n">dims</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">dims</span>
             <span class="n">da</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="n">dims</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">dims</span><span class="p">[</span><span class="mi">2</span><span class="p">],</span> <span class="n">dims</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
             <span class="n">xds</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">to_dataset</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"data"</span><span class="p">)</span>
@@ -3801,7 +3862,7 @@ Map            (<span title="leafmap.leafmap.Map">Map</span>)
 
         <span class="n">bands</span> <span class="o">=</span> <span class="p">[</span><span class="n">i</span> <span class="o">-</span> <span class="mi">1</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">indexes</span><span class="p">]</span>
         <span class="n">da</span> <span class="o">=</span> <span class="n">xds</span><span class="o">.</span><span class="n">isel</span><span class="p">(</span><span class="n">band</span><span class="o">=</span><span class="n">bands</span><span class="p">)[</span><span class="s2">"data"</span><span class="p">]</span>
-        <span class="n">image</span> <span class="o">=</span> <span class="n">array_to_image</span><span class="p">(</span><span class="n">da</span><span class="p">,</span> <span class="n">transpose</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+        <span class="n">image</span> <span class="o">=</span> <span class="n">export_to_image</span><span class="p">(</span><span class="n">da</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">transpose</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">add_raster</span><span class="p">(</span>
             <span class="n">image</span><span class="p">,</span>
@@ -4535,8 +4596,8 @@ Map            (<span title="leafmap.leafmap.Map">Map</span>)
         <span class="k">if</span> <span class="n">array_args</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">array_args</span> <span class="o">=</span> <span class="p">{}</span>
 
-        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-            <span class="n">xds</span> <span class="o">=</span> <span class="n">read_prisma</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
+            <span class="n">xds</span> <span class="o">=</span> <span class="n">read_prisma</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">xds</span> <span class="o">=</span> <span class="n">source</span>
 
@@ -7249,8 +7310,8 @@ etc. Defaults to "nearest".</p></td>
     <span class="k">if</span> <span class="n">array_args</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">array_args</span> <span class="o">=</span> <span class="p">{}</span>
 
-    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-        <span class="n">xds</span> <span class="o">=</span> <span class="n">read_prisma</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
+        <span class="n">xds</span> <span class="o">=</span> <span class="n">read_prisma</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="n">xds</span> <span class="o">=</span> <span class="n">source</span>
 
@@ -7490,8 +7551,6 @@ rioxarray.open_rasterio.</p></td>
 
 <span class="sd">    """</span>
 
-    <span class="kn">import</span><span class="w"> </span><span class="nn">rioxarray</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">rxr</span>
-
     <span class="k">if</span> <span class="n">array_args</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">array_args</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="k">if</span> <span class="n">open_args</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
@@ -7518,7 +7577,11 @@ rioxarray.open_rasterio.</p></td>
     <span class="p">)</span>
 
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-        <span class="n">da</span> <span class="o">=</span> <span class="n">rxr</span><span class="o">.</span><span class="n">open_rasterio</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="o">**</span><span class="n">open_args</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">resolve_backend</span><span class="p">()</span> <span class="o">==</span> <span class="s2">"terrio"</span> <span class="ow">and</span> <span class="n">has_terrio</span><span class="p">():</span>
+            <span class="kn">from</span><span class="w"> </span><span class="nn">terrio.xarray</span><span class="w"> </span><span class="kn">import</span> <span class="n">open_rasterio</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="kn">from</span><span class="w"> </span><span class="nn">rioxarray</span><span class="w"> </span><span class="kn">import</span> <span class="n">open_rasterio</span>
+        <span class="n">da</span> <span class="o">=</span> <span class="n">open_rasterio</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="o">**</span><span class="n">open_args</span><span class="p">)</span>
         <span class="n">dims</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">dims</span>
         <span class="n">da</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="n">dims</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">dims</span><span class="p">[</span><span class="mi">2</span><span class="p">],</span> <span class="n">dims</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
 

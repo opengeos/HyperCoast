@@ -562,6 +562,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../examples/terrio_backend/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrio backend
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/terrio_remote_streaming/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrio remote streaming
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../examples/acolite/" class="md-nav__link">
         
   
@@ -3263,7 +3319,7 @@
 
 
 <h2 id="hypercoast.cloud.to_cog" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">to_cog</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">output</span><span class="p">,</span> <span class="n">variable</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">to_cog</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">output</span><span class="p">,</span> <span class="n">variable</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.cloud.to_cog" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -3302,9 +3358,15 @@
         <td><code>None</code></td>
       </tr>
       <tr>
+        <td><code>backend</code></td>
+        <td><code>Optional[str]</code></td>
+        <td><p>Optional I/O backend (<code>"terrio"</code> or <code>"legacy"</code>).</p></td>
+        <td><code>None</code></td>
+      </tr>
+      <tr>
         <td><code>**kwargs</code></td>
         <td><code>Any</code></td>
-        <td><p>Additional <code>rioxarray.to_raster</code> keyword arguments.</p></td>
+        <td><p>Additional raster writer keyword arguments.</p></td>
         <td><code>{}</code></td>
       </tr>
   </tbody>
@@ -3330,6 +3392,7 @@
     <span class="n">data</span><span class="p">:</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span> <span class="o">|</span> <span class="n">xr</span><span class="o">.</span><span class="n">DataArray</span><span class="p">,</span>
     <span class="n">output</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span><span class="p">,</span>
     <span class="n">variable</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Write a data array to a Cloud Optimized GeoTIFF.</span>
@@ -3338,11 +3401,14 @@
 <span class="sd">        data: Input dataset or data array.</span>
 <span class="sd">        output: Output COG path.</span>
 <span class="sd">        variable: Optional dataset variable.</span>
-<span class="sd">        **kwargs: Additional ``rioxarray.to_raster`` keyword arguments.</span>
+<span class="sd">        backend: Optional I/O backend (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">        **kwargs: Additional raster writer keyword arguments.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        str: Output path.</span>
 <span class="sd">    """</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">.io_backend</span><span class="w"> </span><span class="kn">import</span> <span class="n">resolve_backend</span><span class="p">,</span> <span class="n">write_array_with_terrio</span>
+
     <span class="n">output</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">output</span><span class="p">)</span>
     <span class="n">output</span><span class="o">.</span><span class="n">parent</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">):</span>
@@ -3351,7 +3417,10 @@
         <span class="n">arr</span> <span class="o">=</span> <span class="n">data</span><span class="p">[</span><span class="n">variable</span><span class="p">]</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="n">arr</span> <span class="o">=</span> <span class="n">data</span>
-    <span class="n">arr</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">to_raster</span><span class="p">(</span><span class="n">output</span><span class="p">,</span> <span class="n">driver</span><span class="o">=</span><span class="s2">"COG"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"terrio"</span><span class="p">:</span>
+        <span class="n">write_array_with_terrio</span><span class="p">(</span><span class="n">arr</span><span class="p">,</span> <span class="n">output</span><span class="p">,</span> <span class="n">driver</span><span class="o">=</span><span class="s2">"COG"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">arr</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">to_raster</span><span class="p">(</span><span class="n">output</span><span class="p">,</span> <span class="n">driver</span><span class="o">=</span><span class="s2">"COG"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
     <span class="k">return</span> <span class="nb">str</span><span class="p">(</span><span class="n">output</span><span class="p">)</span>
 </code></pre></div>
         </details>

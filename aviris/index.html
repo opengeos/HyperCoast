@@ -562,6 +562,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../examples/terrio_backend/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrio backend
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/terrio_remote_streaming/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrio remote streaming
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../examples/acolite/" class="md-nav__link">
         
   
@@ -3162,7 +3218,7 @@ SPDX-License-Identifier = "MIT"</p>
 
 
 <h2 id="hypercoast.aviris.aviris_to_image" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">aviris_to_image</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">aviris_to_image</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.aviris.aviris_to_image" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -3207,14 +3263,21 @@ Defaults to "nearest".</p></td>
         <td><code>output</code></td>
         <td><code>str</code></td>
         <td><p>The file path where the image will be saved. If
-None, the image will be returned as a PIL Image object. Defaults to None.</p></td>
+None, the image will be returned as an in-memory raster object. Defaults to None.</p></td>
+        <td><code>None</code></td>
+      </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
         <td><code>None</code></td>
       </tr>
       <tr>
         <td><code>**kwargs</code></td>
         <td><code>Any</code></td>
-        <td><p>Additional keyword arguments to be passed to
-<code>leafmap.array_to_image</code>.</p></td>
+        <td><p>Additional keyword arguments to be passed to the raster
+writer or <code>leafmap.array_to_image</code>.</p></td>
         <td><code>{}</code></td>
       </tr>
   </tbody>
@@ -3230,19 +3293,19 @@ None, the image will be returned as a PIL Image object. Defaults to None.</p></t
   <tbody>
     <tr>
       <td><code>Optional[rasterio.Dataset]</code></td>
-      <td><p>The image converted from the dataset. If
-    <code>output</code> is provided, the image will be saved to the specified file
-    and the function will return None.</p></td>
+      <td><p>The image converted from the dataset, or the
+    output file path.</p></td>
     </tr>
   </tbody>
 </table>
         <details class="quote">
           <summary>Source code in <code>hypercoast/aviris.py</code></summary>
           <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">aviris_to_image</span><span class="p">(</span>
-    <span class="n">dataset</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
+    <span class="n">dataset</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">],</span>
     <span class="n">wavelengths</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">method</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"nearest"</span><span class="p">,</span>
     <span class="n">output</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
 <span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
@@ -3256,26 +3319,29 @@ None, the image will be returned as a PIL Image object. Defaults to None.</p></t
 <span class="sd">        method (str, optional): The method to use for data interpolation.</span>
 <span class="sd">            Defaults to "nearest".</span>
 <span class="sd">        output (str, optional): The file path where the image will be saved. If</span>
-<span class="sd">            None, the image will be returned as a PIL Image object. Defaults to None.</span>
-<span class="sd">        **kwargs (Any): Additional keyword arguments to be passed to</span>
-<span class="sd">            `leafmap.array_to_image`.</span>
+<span class="sd">            None, the image will be returned as an in-memory raster object. Defaults to None.</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
+<span class="sd">        **kwargs (Any): Additional keyword arguments to be passed to the raster</span>
+<span class="sd">            writer or `leafmap.array_to_image`.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        Optional[rasterio.Dataset]: The image converted from the dataset. If</span>
-<span class="sd">            `output` is provided, the image will be saved to the specified file</span>
-<span class="sd">            and the function will return None.</span>
+<span class="sd">        Optional[rasterio.Dataset]: The image converted from the dataset, or the</span>
+<span class="sd">            output file path.</span>
 <span class="sd">    """</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">leafmap</span><span class="w"> </span><span class="kn">import</span> <span class="n">array_to_image</span>
+    <span class="n">active</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
 
-    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-        <span class="n">dataset</span> <span class="o">=</span> <span class="n">read_aviris</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">)</span>
-
-    <span class="k">if</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
+        <span class="n">dataset</span> <span class="o">=</span> <span class="n">read_aviris</span><span class="p">(</span>
+            <span class="n">dataset</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="n">active</span>
+        <span class="p">)</span>
+    <span class="k">elif</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">sel</span><span class="p">(</span><span class="n">wavelength</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">)</span>
 
-    <span class="k">return</span> <span class="n">array_to_image</span><span class="p">(</span>
+    <span class="k">return</span> <span class="n">export_to_image</span><span class="p">(</span>
         <span class="n">dataset</span><span class="p">[</span><span class="s2">"reflectance"</span><span class="p">],</span>
         <span class="n">output</span><span class="o">=</span><span class="n">output</span><span class="p">,</span>
+        <span class="n">backend</span><span class="o">=</span><span class="n">active</span><span class="p">,</span>
         <span class="n">transpose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
         <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span>
         <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
@@ -3679,7 +3745,7 @@ Defaults to False.</p></td>
 
 
 <h2 id="hypercoast.aviris.read_aviris" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">read_aviris</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">chunks</span><span class="o">=</span><span class="s1">'auto'</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">variable</span><span class="o">=</span><span class="s1">'reflectance'</span><span class="p">,</span> <span class="n">storage_options</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s1">'reflectance'</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">read_aviris</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">chunks</span><span class="o">=</span><span class="s1">'auto'</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">variable</span><span class="o">=</span><span class="s1">'reflectance'</span><span class="p">,</span> <span class="n">storage_options</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s1">'reflectance'</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.aviris.read_aviris" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -3723,14 +3789,13 @@ all wavelengths are selected. Defaults to None.</p></td>
         <td><code>chunks</code></td>
         <td><code>Any</code></td>
         <td><p>Chunking passed to <code>xarray.open_dataset</code> for
-NetCDF inputs. Defaults to <code>"auto"</code>.</p></td>
+NetCDF inputs (legacy backend). Defaults to <code>"auto"</code>.</p></td>
         <td><code>&#39;auto&#39;</code></td>
       </tr>
       <tr>
         <td><code>engine</code></td>
         <td><code>str</code></td>
-        <td><p>Xarray backend engine for NetCDF inputs. Remote
-NetCDF sources default to <code>"h5netcdf"</code>.</p></td>
+        <td><p>Xarray backend engine for NetCDF inputs.</p></td>
         <td><code>None</code></td>
       </tr>
       <tr>
@@ -3754,6 +3819,13 @@ remote NetCDF inputs, such as S3 or HTTP credentials.</p></td>
 Defaults to <code>"reflectance"</code> for AVIRIS-3/5 products. If the group
 is not present, the root dataset is opened.</p></td>
         <td><code>&#39;reflectance&#39;</code></td>
+      </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
+        <td><code>None</code></td>
       </tr>
       <tr>
         <td><code>**kwargs</code></td>
@@ -3781,7 +3853,7 @@ is not present, the root dataset is opened.</p></td>
         <details class="quote">
           <summary>Source code in <code>hypercoast/aviris.py</code></summary>
           <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read_aviris</span><span class="p">(</span>
-    <span class="n">filepath</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">filepath</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">],</span>
     <span class="n">wavelengths</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">method</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"nearest"</span><span class="p">,</span>
     <span class="n">chunks</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="s2">"auto"</span><span class="p">,</span>
@@ -3789,6 +3861,7 @@ is not present, the root dataset is opened.</p></td>
     <span class="n">variable</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"reflectance"</span><span class="p">,</span>
     <span class="n">storage_options</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">dict</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">group</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"reflectance"</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
@@ -3801,9 +3874,8 @@ is not present, the root dataset is opened.</p></td>
 <span class="sd">        method (str, optional): The method to use for selection. Defaults to</span>
 <span class="sd">            "nearest".</span>
 <span class="sd">        chunks (Any, optional): Chunking passed to ``xarray.open_dataset`` for</span>
-<span class="sd">            NetCDF inputs. Defaults to ``"auto"``.</span>
-<span class="sd">        engine (str, optional): Xarray backend engine for NetCDF inputs. Remote</span>
-<span class="sd">            NetCDF sources default to ``"h5netcdf"``.</span>
+<span class="sd">            NetCDF inputs (legacy backend). Defaults to ``"auto"``.</span>
+<span class="sd">        engine (str, optional): Xarray backend engine for NetCDF inputs.</span>
 <span class="sd">        variable (str, optional): Data variable to read from NetCDF inputs.</span>
 <span class="sd">            Defaults to ``"reflectance"``.</span>
 <span class="sd">        storage_options (dict, optional): Options passed to ``fsspec.open`` for</span>
@@ -3811,6 +3883,8 @@ is not present, the root dataset is opened.</p></td>
 <span class="sd">        group (str, optional): NetCDF group containing the reflectance variable.</span>
 <span class="sd">            Defaults to ``"reflectance"`` for AVIRIS-3/5 products. If the group</span>
 <span class="sd">            is not present, the root dataset is opened.</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
 <span class="sd">        **kwargs (Any): Additional arguments to pass to the selection method.</span>
 
 <span class="sd">    Returns:</span>
@@ -3823,7 +3897,105 @@ is not present, the root dataset is opened.</p></td>
         <span class="n">filepath</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">fspath</span><span class="p">(</span><span class="n">filepath</span><span class="p">)</span>
 
     <span class="n">file_name</span> <span class="o">=</span> <span class="n">_source_name</span><span class="p">(</span><span class="n">filepath</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">_is_netcdf_path</span><span class="p">(</span><span class="n">filepath</span><span class="p">)</span> <span class="ow">or</span> <span class="n">_is_netcdf_path</span><span class="p">(</span><span class="n">file_name</span><span class="p">):</span>
+    <span class="n">is_netcdf</span> <span class="o">=</span> <span class="n">_is_netcdf_path</span><span class="p">(</span><span class="n">filepath</span><span class="p">)</span> <span class="ow">or</span> <span class="n">_is_netcdf_path</span><span class="p">(</span><span class="n">file_name</span><span class="p">)</span>
+
+    <span class="n">explicit_terrio</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">backend</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"terrio"</span>
+    <span class="p">)</span> <span class="ow">or</span> <span class="p">(</span><span class="n">backend</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">engine</span> <span class="o">==</span> <span class="s2">"terrio"</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">backend</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">use_terrio</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"terrio"</span>
+    <span class="k">elif</span> <span class="n">engine</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">use_terrio</span> <span class="o">=</span> <span class="n">engine</span> <span class="o">==</span> <span class="s2">"terrio"</span>
+    <span class="k">elif</span> <span class="n">storage_options</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="n">use_terrio</span> <span class="o">=</span> <span class="kc">False</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">use_terrio</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"terrio"</span>
+
+    <span class="k">if</span> <span class="n">explicit_terrio</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">storage_options</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="s2">"storage_options is not supported with the 'terrio' backend. "</span>
+                <span class="s2">"Use backend='legacy' (with fsspec/s3fs) when passing storage_options."</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="s2">"File-like objects are not supported with the 'terrio' backend. "</span>
+                <span class="s2">"Pass a local path/URL or use backend='legacy'."</span>
+            <span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">use_terrio</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">terrio</span><span class="w"> </span><span class="kn">import</span> <span class="n">hyperspectral</span> <span class="k">as</span> <span class="n">hs</span>
+
+        <span class="n">open_path</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">filepath</span><span class="p">[:</span><span class="o">-</span><span class="mi">4</span><span class="p">]</span> <span class="k">if</span> <span class="p">(</span><span class="ow">not</span> <span class="n">is_netcdf</span> <span class="ow">and</span> <span class="n">filepath</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">".hdr"</span><span class="p">))</span> <span class="k">else</span> <span class="n">filepath</span>
+        <span class="p">)</span>
+        <span class="n">open_kwargs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"sensor"</span><span class="p">:</span> <span class="s2">"aviris"</span><span class="p">}</span>
+        <span class="k">if</span> <span class="n">is_netcdf</span><span class="p">:</span>
+            <span class="n">open_kwargs</span><span class="p">[</span><span class="s2">"variable"</span><span class="p">]</span> <span class="o">=</span> <span class="n">variable</span>
+            <span class="n">open_kwargs</span><span class="p">[</span><span class="s2">"group"</span><span class="p">]</span> <span class="o">=</span> <span class="n">group</span>
+
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">cube</span> <span class="o">=</span> <span class="n">hs</span><span class="o">.</span><span class="n">open_hyperspectral</span><span class="p">(</span><span class="n">open_path</span><span class="p">,</span> <span class="o">**</span><span class="n">open_kwargs</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">is_netcdf</span> <span class="ow">and</span> <span class="n">group</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">open_kwargs</span><span class="p">[</span><span class="s2">"group"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+                <span class="n">cube</span> <span class="o">=</span> <span class="n">hs</span><span class="o">.</span><span class="n">open_hyperspectral</span><span class="p">(</span><span class="n">open_path</span><span class="p">,</span> <span class="o">**</span><span class="n">open_kwargs</span><span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="k">raise</span>
+        <span class="n">ds</span> <span class="o">=</span> <span class="n">cube_to_xarray</span><span class="p">(</span><span class="n">cube</span><span class="p">,</span> <span class="n">dims</span><span class="o">=</span><span class="s2">"yxw"</span><span class="p">,</span> <span class="n">lazy</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="n">cube</span><span class="o">.</span><span class="n">variable</span> <span class="o">!=</span> <span class="s2">"reflectance"</span> <span class="ow">and</span> <span class="n">cube</span><span class="o">.</span><span class="n">variable</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">data_vars</span><span class="p">:</span>
+            <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">rename</span><span class="p">({</span><span class="n">cube</span><span class="o">.</span><span class="n">variable</span><span class="p">:</span> <span class="s2">"reflectance"</span><span class="p">})</span>
+
+        <span class="k">if</span> <span class="s2">"wavelength"</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">coords</span><span class="p">:</span>
+            <span class="n">rounded</span> <span class="o">=</span> <span class="p">[</span><span class="nb">round</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">num</span><span class="p">),</span> <span class="mi">2</span><span class="p">)</span> <span class="k">for</span> <span class="n">num</span> <span class="ow">in</span> <span class="n">ds</span><span class="p">[</span><span class="s2">"wavelength"</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">]</span>
+            <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">assign_coords</span><span class="p">(</span><span class="n">wavelength</span><span class="o">=</span><span class="n">rounded</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="s2">"y"</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">coords</span><span class="p">:</span>
+            <span class="n">ds</span><span class="p">[</span><span class="s2">"y"</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"units"</span><span class="p">,</span> <span class="s2">"m"</span><span class="p">)</span>
+            <span class="n">ds</span><span class="p">[</span><span class="s2">"y"</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"standard_name"</span><span class="p">,</span> <span class="s2">"projection_y_coordinate"</span><span class="p">)</span>
+            <span class="n">ds</span><span class="p">[</span><span class="s2">"y"</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"long_name"</span><span class="p">,</span> <span class="s2">"y coordinate of projection"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="s2">"x"</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">coords</span><span class="p">:</span>
+            <span class="n">ds</span><span class="p">[</span><span class="s2">"x"</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"units"</span><span class="p">,</span> <span class="s2">"m"</span><span class="p">)</span>
+            <span class="n">ds</span><span class="p">[</span><span class="s2">"x"</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"standard_name"</span><span class="p">,</span> <span class="s2">"projection_x_coordinate"</span><span class="p">)</span>
+            <span class="n">ds</span><span class="p">[</span><span class="s2">"x"</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"long_name"</span><span class="p">,</span> <span class="s2">"x coordinate of projection"</span><span class="p">)</span>
+
+        <span class="n">global_atts</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">attrs</span><span class="p">)</span>
+        <span class="n">global_atts</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"Conventions"</span><span class="p">,</span> <span class="s2">"CF-1.6"</span><span class="p">)</span>
+        <span class="n">fill_value</span> <span class="o">=</span> <span class="n">global_atts</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"_FillValue"</span><span class="p">,</span> <span class="o">-</span><span class="mi">9999</span><span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isnan</span><span class="p">(</span><span class="n">fill_value</span><span class="p">):</span>
+                <span class="n">fill_value</span> <span class="o">=</span> <span class="o">-</span><span class="mi">9999</span>
+        <span class="k">except</span> <span class="ne">TypeError</span><span class="p">:</span>
+            <span class="k">pass</span>
+        <span class="n">ds</span><span class="o">.</span><span class="n">attrs</span> <span class="o">=</span> <span class="p">{</span>
+            <span class="s2">"units"</span><span class="p">:</span> <span class="n">global_atts</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"units"</span><span class="p">,</span> <span class="s2">"unitless"</span><span class="p">),</span>
+            <span class="s2">"_FillValue"</span><span class="p">:</span> <span class="n">fill_value</span><span class="p">,</span>
+            <span class="s2">"grid_mapping"</span><span class="p">:</span> <span class="n">global_atts</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"grid_mapping"</span><span class="p">,</span> <span class="s2">"crs"</span><span class="p">),</span>
+            <span class="s2">"standard_name"</span><span class="p">:</span> <span class="n">global_atts</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"standard_name"</span><span class="p">,</span> <span class="s2">"reflectance"</span><span class="p">),</span>
+            <span class="s2">"long_name"</span><span class="p">:</span> <span class="n">global_atts</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
+                <span class="s2">"long_name"</span><span class="p">,</span> <span class="s2">"atmospherically corrected surface reflectance"</span>
+            <span class="p">),</span>
+        <span class="p">}</span>
+        <span class="n">ds</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">global_atts</span><span class="p">)</span>
+        <span class="n">ds</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"_FillValue"</span><span class="p">]</span> <span class="o">=</span> <span class="n">fill_value</span>
+
+        <span class="n">crs_str</span> <span class="o">=</span> <span class="n">get_crs</span><span class="p">(</span><span class="n">ds</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">crs_str</span><span class="p">:</span>
+            <span class="n">ds</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"crs"</span><span class="p">]</span> <span class="o">=</span> <span class="n">crs_str</span>
+
+        <span class="k">if</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">sel</span><span class="p">(</span><span class="n">wavelength</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="n">is_netcdf</span> <span class="ow">and</span> <span class="n">file_name</span><span class="p">:</span>
+            <span class="n">ds</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"_source"</span><span class="p">]</span> <span class="o">=</span> <span class="n">file_name</span>
+            <span class="n">ds</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"_source_is_remote"</span><span class="p">]</span> <span class="o">=</span> <span class="n">_is_remote_path</span><span class="p">(</span><span class="n">file_name</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">ds</span>
+
+    <span class="kn">import</span><span class="w"> </span><span class="nn">rioxarray</span>  <span class="c1"># noqa: F401 -- registers .rio accessor</span>
+
+    <span class="k">if</span> <span class="n">is_netcdf</span><span class="p">:</span>
         <span class="n">ds</span> <span class="o">=</span> <span class="n">_open_aviris_netcdf</span><span class="p">(</span>
             <span class="n">filepath</span><span class="p">,</span>
             <span class="n">chunks</span><span class="o">=</span><span class="n">chunks</span><span class="p">,</span>

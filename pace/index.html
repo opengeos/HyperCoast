@@ -562,6 +562,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../examples/terrio_backend/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrio backend
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/terrio_remote_streaming/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrio remote streaming
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../examples/acolite/" class="md-nav__link">
         
   
@@ -4984,7 +5040,13 @@ Defaults to "nearest".</p></td>
         <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
     <span class="p">)</span>
 
-    <span class="n">dataset2</span><span class="p">[</span><span class="s2">"Rrs"</span><span class="p">]</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">write_crs</span><span class="p">(</span><span class="s2">"EPSG:4326"</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">attach_spatial_metadata</span><span class="p">(</span>
+        <span class="n">dataset2</span><span class="p">[</span><span class="s2">"Rrs"</span><span class="p">],</span>
+        <span class="n">crs</span><span class="o">=</span><span class="s2">"EPSG:4326"</span><span class="p">,</span>
+        <span class="n">x_dim</span><span class="o">=</span><span class="s2">"longitude"</span><span class="p">,</span>
+        <span class="n">y_dim</span><span class="o">=</span><span class="s2">"latitude"</span><span class="p">,</span>
+        <span class="n">set_crs_attr</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="p">)</span>
 
     <span class="k">return</span> <span class="n">dataset2</span>
 </code></pre></div>
@@ -5131,7 +5193,14 @@ Defaults to "nearest".</p></td>
         <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
     <span class="p">)</span>
 
-    <span class="n">dataset2</span> <span class="o">=</span> <span class="n">dataset2</span><span class="p">[</span><span class="n">variable</span><span class="p">]</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">write_crs</span><span class="p">(</span><span class="s2">"EPSG:4326"</span><span class="p">)</span>
+    <span class="n">dataset2</span> <span class="o">=</span> <span class="n">dataset2</span><span class="p">[</span><span class="n">variable</span><span class="p">]</span>
+    <span class="n">attach_spatial_metadata</span><span class="p">(</span>
+        <span class="n">dataset2</span><span class="p">,</span>
+        <span class="n">crs</span><span class="o">=</span><span class="s2">"EPSG:4326"</span><span class="p">,</span>
+        <span class="n">x_dim</span><span class="o">=</span><span class="s2">"longitude"</span><span class="p">,</span>
+        <span class="n">y_dim</span><span class="o">=</span><span class="s2">"latitude"</span><span class="p">,</span>
+        <span class="n">set_crs_attr</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="p">)</span>
 
     <span class="k">return</span> <span class="n">dataset2</span>
 </code></pre></div>
@@ -5147,7 +5216,7 @@ Defaults to "nearest".</p></td>
 
 
 <h2 id="hypercoast.pace.pace_chla_to_image" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">pace_chla_to_image</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">pace_chla_to_image</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.pace.pace_chla_to_image" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -5176,13 +5245,20 @@ Defaults to "nearest".</p></td>
       <tr>
         <td><code>output</code></td>
         <td><code>str</code></td>
-        <td><p>The file path where the image will be saved. If None, the image will be returned as a PIL Image object. Defaults to None.</p></td>
+        <td><p>The file path where the image will be saved. If None, the image will be returned as an in-memory raster object. Defaults to None.</p></td>
+        <td><code>None</code></td>
+      </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
         <td><code>None</code></td>
       </tr>
       <tr>
         <td><code>**kwargs</code></td>
         <td></td>
-        <td><p>Additional keyword arguments to be passed to <code>leafmap.array_to_image</code>.</p></td>
+        <td><p>Additional keyword arguments to be passed to the raster writer or <code>leafmap.array_to_image</code>.</p></td>
         <td><code>{}</code></td>
       </tr>
   </tbody>
@@ -5197,31 +5273,51 @@ Defaults to "nearest".</p></td>
   </thead>
   <tbody>
     <tr>
-      <td><code>rasterio.Dataset or None</code></td>
-      <td><p>The image converted from the data. If <code>output</code> is provided, the image will be saved to the specified file and the function will return None.</p></td>
+      <td><code>rasterio.Dataset, terrio.Raster, or str</code></td>
+      <td><p>The image converted from the data.</p></td>
     </tr>
   </tbody>
 </table>
         <details class="quote">
           <summary>Source code in <code>hypercoast/pace.py</code></summary>
-          <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">pace_chla_to_image</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+          <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">pace_chla_to_image</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Converts PACE chlorophyll-a data to an image.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        data (xr.DataArray or str): The chlorophyll-a data or the file path to the data.</span>
-<span class="sd">        output (str, optional): The file path where the image will be saved. If None, the image will be returned as a PIL Image object. Defaults to None.</span>
-<span class="sd">        **kwargs: Additional keyword arguments to be passed to `leafmap.array_to_image`.</span>
+<span class="sd">        output (str, optional): The file path where the image will be saved. If None, the image will be returned as an in-memory raster object. Defaults to None.</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
+<span class="sd">        **kwargs: Additional keyword arguments to be passed to the raster writer or `leafmap.array_to_image`.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        rasterio.Dataset or None: The image converted from the data. If `output` is provided, the image will be saved to the specified file and the function will return None.</span>
+<span class="sd">        rasterio.Dataset, terrio.Raster, or str: The image converted from the data.</span>
 <span class="sd">    """</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">leafmap</span><span class="w"> </span><span class="kn">import</span> <span class="n">array_to_image</span><span class="p">,</span> <span class="n">image_to_geotiff</span>
+    <span class="n">active</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
 
-    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-        <span class="n">data</span> <span class="o">=</span> <span class="n">read_pace_chla</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
+        <span class="n">data</span> <span class="o">=</span> <span class="n">read_pace_chla</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="n">active</span><span class="p">)</span>
     <span class="k">elif</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">xr</span><span class="o">.</span><span class="n">DataArray</span><span class="p">):</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"data must be an xarray DataArray"</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">active</span> <span class="o">==</span> <span class="s2">"terrio"</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">output</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">disk_kwargs</span> <span class="o">=</span> <span class="p">{</span><span class="n">k</span><span class="p">:</span> <span class="n">v</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">k</span> <span class="o">!=</span> <span class="s2">"dtype"</span><span class="p">}</span>
+            <span class="n">write_array_with_terrio</span><span class="p">(</span>
+                <span class="n">data</span><span class="p">,</span> <span class="n">output</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">"float32"</span><span class="p">,</span> <span class="n">transpose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="o">**</span><span class="n">disk_kwargs</span>
+            <span class="p">)</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="k">return</span> <span class="n">export_to_image</span><span class="p">(</span>
+                    <span class="n">data</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="n">active</span><span class="p">,</span> <span class="n">transpose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span>
+                <span class="p">)</span>
+            <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+                <span class="k">return</span> <span class="nb">str</span><span class="p">(</span><span class="n">output</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">export_to_image</span><span class="p">(</span>
+            <span class="n">data</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="n">active</span><span class="p">,</span> <span class="n">transpose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span>
+        <span class="p">)</span>
+
+    <span class="kn">from</span><span class="w"> </span><span class="nn">leafmap</span><span class="w"> </span><span class="kn">import</span> <span class="n">array_to_image</span><span class="p">,</span> <span class="n">image_to_geotiff</span>
 
     <span class="n">image</span> <span class="o">=</span> <span class="n">array_to_image</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">transpose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 
@@ -5242,14 +5338,14 @@ Defaults to "nearest".</p></td>
 
 
 <h2 id="hypercoast.pace.pace_to_image" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">pace_to_image</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">gridded</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">pace_to_image</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">gridded</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.pace.pace_to_image" class="headerlink" title="Permanent link">&para;</a></h2>
 
     <div class="doc doc-contents ">
 
-      <p>Converts an PACE dataset to an image.</p>
+      <p>Converts a PACE dataset to an image.</p>
 
 <p><strong>Parameters:</strong></p>
 <table>
@@ -5265,7 +5361,7 @@ Defaults to "nearest".</p></td>
       <tr>
         <td><code>dataset</code></td>
         <td><code>xarray.Dataset or str</code></td>
-        <td><p>The dataset containing the EMIT data or the file path to the dataset.</p></td>
+        <td><p>The dataset containing the PACE data or the file path to the dataset.</p></td>
         <td><em>required</em></td>
       </tr>
       <tr>
@@ -5289,13 +5385,20 @@ Defaults to "nearest".</p></td>
       <tr>
         <td><code>output</code></td>
         <td><code>str</code></td>
-        <td><p>The file path where the image will be saved. If None, the image will be returned as a PIL Image object. Defaults to None.</p></td>
+        <td><p>The file path where the image will be saved. If None, the image will be returned as an in-memory raster object. Defaults to None.</p></td>
+        <td><code>None</code></td>
+      </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
         <td><code>None</code></td>
       </tr>
       <tr>
         <td><code>**kwargs</code></td>
         <td></td>
-        <td><p>Additional keyword arguments to be passed to <code>leafmap.array_to_image</code>.</p></td>
+        <td><p>Additional keyword arguments to be passed to the raster writer or <code>leafmap.array_to_image</code>.</p></td>
         <td><code>{}</code></td>
       </tr>
   </tbody>
@@ -5310,34 +5413,44 @@ Defaults to "nearest".</p></td>
   </thead>
   <tbody>
     <tr>
-      <td><code>rasterio.Dataset or None</code></td>
-      <td><p>The image converted from the dataset. If <code>output</code> is provided, the image will be saved to the specified file and the function will return None.</p></td>
+      <td><code>rasterio.Dataset, terrio.Raster, str, or None</code></td>
+      <td><p>The image converted from the dataset or the output path.</p></td>
     </tr>
   </tbody>
 </table>
         <details class="quote">
           <summary>Source code in <code>hypercoast/pace.py</code></summary>
           <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">pace_to_image</span><span class="p">(</span>
-    <span class="n">dataset</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">"nearest"</span><span class="p">,</span> <span class="n">gridded</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span>
+    <span class="n">dataset</span><span class="p">,</span>
+    <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">method</span><span class="o">=</span><span class="s2">"nearest"</span><span class="p">,</span>
+    <span class="n">gridded</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
 <span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
-<span class="sd">    Converts an PACE dataset to an image.</span>
+<span class="sd">    Converts a PACE dataset to an image.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">        dataset (xarray.Dataset or str): The dataset containing the EMIT data or the file path to the dataset.</span>
+<span class="sd">        dataset (xarray.Dataset or str): The dataset containing the PACE data or the file path to the dataset.</span>
 <span class="sd">        wavelengths (array-like, optional): The specific wavelengths to select. If None, all wavelengths are selected. Defaults to None.</span>
 <span class="sd">        method (str, optional): The method to use for data interpolation. Defaults to "nearest".</span>
 <span class="sd">        gridded (bool, optional): Whether the dataset is a gridded dataset. Defaults to False,</span>
-<span class="sd">        output (str, optional): The file path where the image will be saved. If None, the image will be returned as a PIL Image object. Defaults to None.</span>
-<span class="sd">        **kwargs: Additional keyword arguments to be passed to `leafmap.array_to_image`.</span>
+<span class="sd">        output (str, optional): The file path where the image will be saved. If None, the image will be returned as an in-memory raster object. Defaults to None.</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
+<span class="sd">        **kwargs: Additional keyword arguments to be passed to the raster writer or `leafmap.array_to_image`.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        rasterio.Dataset or None: The image converted from the dataset. If `output` is provided, the image will be saved to the specified file and the function will return None.</span>
+<span class="sd">        rasterio.Dataset, terrio.Raster, str, or None: The image converted from the dataset or the output path.</span>
 <span class="sd">    """</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">leafmap</span><span class="w"> </span><span class="kn">import</span> <span class="n">array_to_image</span>
+    <span class="n">active</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
 
-    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-        <span class="n">dataset</span> <span class="o">=</span> <span class="n">read_pace</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">"nearest"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
+        <span class="n">dataset</span> <span class="o">=</span> <span class="n">read_pace</span><span class="p">(</span>
+            <span class="n">dataset</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">"nearest"</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="n">active</span>
+        <span class="p">)</span>
 
     <span class="k">if</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">sel</span><span class="p">(</span><span class="n">wavelength</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">"nearest"</span><span class="p">)</span>
@@ -5347,9 +5460,13 @@ Defaults to "nearest".</p></td>
     <span class="k">else</span><span class="p">:</span>
         <span class="n">grid</span> <span class="o">=</span> <span class="n">dataset</span>
     <span class="n">data</span> <span class="o">=</span> <span class="n">grid</span><span class="p">[</span><span class="s2">"Rrs"</span><span class="p">]</span>
-    <span class="n">data</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">write_crs</span><span class="p">(</span><span class="s2">"EPSG:4326"</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">attach_spatial_metadata</span><span class="p">(</span>
+        <span class="n">data</span><span class="p">,</span> <span class="n">crs</span><span class="o">=</span><span class="s2">"EPSG:4326"</span><span class="p">,</span> <span class="n">x_dim</span><span class="o">=</span><span class="s2">"longitude"</span><span class="p">,</span> <span class="n">y_dim</span><span class="o">=</span><span class="s2">"latitude"</span><span class="p">,</span> <span class="n">set_crs_attr</span><span class="o">=</span><span class="kc">False</span>
+    <span class="p">)</span>
 
-    <span class="k">return</span> <span class="n">array_to_image</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">transpose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="n">output</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">export_to_image</span><span class="p">(</span>
+        <span class="n">data</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="n">output</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="n">active</span><span class="p">,</span> <span class="n">transpose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span>
+    <span class="p">)</span>
 </code></pre></div>
         </details>
     </div>
@@ -5363,7 +5480,7 @@ Defaults to "nearest".</p></td>
 
 
 <h2 id="hypercoast.pace.read_pace" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">read_pace</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">products</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="s1">'h5netcdf'</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">read_pace</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">products</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.pace.read_pace" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -5408,6 +5525,19 @@ Defaults to "nearest".</p></td>
         <td><code>&#39;nearest&#39;</code></td>
       </tr>
       <tr>
+        <td><code>engine</code></td>
+        <td><code>str</code></td>
+        <td><p>Explicit xarray engine (e.g. <code>"h5netcdf"</code>). If None, uses the active HyperCoast backend.</p></td>
+        <td><code>None</code></td>
+      </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
+        <td><code>None</code></td>
+      </tr>
+      <tr>
         <td><code>**kwargs</code></td>
         <td></td>
         <td><p>Additional keyword arguments to pass to the xarray <code>sel</code> method when wavelengths is not None.</p></td>
@@ -5437,7 +5567,8 @@ Defaults to "nearest".</p></td>
     <span class="n">wavelengths</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">ArrayLike</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">products</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">ArrayLike</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">method</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"nearest"</span><span class="p">,</span>
-    <span class="n">engine</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"h5netcdf"</span><span class="p">,</span>
+    <span class="n">engine</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
@@ -5448,23 +5579,35 @@ Defaults to "nearest".</p></td>
 <span class="sd">        wavelengths (array-like, optional): Specific wavelengths to select. If None, all wavelengths are selected.</span>
 <span class="sd">        products (array-like, optional): Specific data products or variables to select. If None, all products are selected.</span>
 <span class="sd">        method (str, optional): Method to use for selection when wavelengths is not None. Defaults to "nearest".</span>
+<span class="sd">        engine (str, optional): Explicit xarray engine (e.g. ``"h5netcdf"``). If None, uses the active HyperCoast backend.</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
 <span class="sd">        **kwargs: Additional keyword arguments to pass to the xarray `sel` method when wavelengths is not None.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        xr.Dataset: An xarray Dataset containing the PACE data.</span>
 <span class="sd">    """</span>
-
-    <span class="c1"># Import nav group as base dataset.</span>
-    <span class="n">dataset</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"navigation_data"</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
-    <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">set_coords</span><span class="p">([</span><span class="s2">"latitude"</span><span class="p">,</span> <span class="s2">"longitude"</span><span class="p">])</span>
-
-    <span class="c1"># Import geophysical data products.</span>
-    <span class="n">product</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"geophysical_data"</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
-
-    <span class="c1"># Import sensor band parameters.</span>
-    <span class="n">band_params</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span>
-        <span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"sensor_band_parameters"</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">engine</span>
-    <span class="p">)</span>
+    <span class="k">if</span> <span class="n">_use_terrio_pace</span><span class="p">(</span><span class="n">backend</span><span class="p">,</span> <span class="n">engine</span><span class="p">):</span>
+        <span class="n">dataset</span> <span class="o">=</span> <span class="n">open_multidim_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"navigation_data"</span><span class="p">)</span>
+        <span class="n">product</span> <span class="o">=</span> <span class="n">open_multidim_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"geophysical_data"</span><span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">band_params</span> <span class="o">=</span> <span class="n">open_multidim_dataset</span><span class="p">(</span>
+                <span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"sensor_band_parameters"</span>
+            <span class="p">)</span>
+        <span class="k">except</span> <span class="ne">KeyError</span><span class="p">:</span>
+            <span class="n">band_params</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">()</span>
+        <span class="n">dataset</span><span class="p">,</span> <span class="n">product</span><span class="p">,</span> <span class="n">band_params</span> <span class="o">=</span> <span class="n">_normalize_pace_groups</span><span class="p">(</span>
+            <span class="n">dataset</span><span class="p">,</span> <span class="n">product</span><span class="p">,</span> <span class="n">band_params</span>
+        <span class="p">)</span>
+        <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">set_coords</span><span class="p">([</span><span class="s2">"latitude"</span><span class="p">,</span> <span class="s2">"longitude"</span><span class="p">])</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">eng</span> <span class="o">=</span> <span class="n">engine</span> <span class="ow">or</span> <span class="s2">"h5netcdf"</span>
+        <span class="n">dataset</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"navigation_data"</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">eng</span><span class="p">)</span>
+        <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">set_coords</span><span class="p">([</span><span class="s2">"latitude"</span><span class="p">,</span> <span class="s2">"longitude"</span><span class="p">])</span>
+        <span class="n">product</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"geophysical_data"</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">eng</span><span class="p">)</span>
+        <span class="n">band_params</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span>
+            <span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"sensor_band_parameters"</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">eng</span>
+        <span class="p">)</span>
 
     <span class="c1"># Merge datasets and rename dimensions/coordinates.</span>
     <span class="n">dataset</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">merge</span><span class="p">([</span><span class="n">dataset</span><span class="p">,</span> <span class="n">product</span><span class="p">],</span> <span class="n">join</span><span class="o">=</span><span class="s2">"outer"</span><span class="p">,</span> <span class="n">combine_attrs</span><span class="o">=</span><span class="s2">"drop_conflicts"</span><span class="p">)</span>
@@ -5478,7 +5621,11 @@ Defaults to "nearest".</p></td>
     <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="n">rename_dict</span><span class="p">)</span>
 
     <span class="c1"># Set wavelength values from band parameters if available</span>
-    <span class="k">if</span> <span class="s2">"wavelength_3d"</span> <span class="ow">in</span> <span class="n">band_params</span><span class="o">.</span><span class="n">coords</span> <span class="ow">and</span> <span class="s2">"wavelength"</span> <span class="ow">in</span> <span class="n">dataset</span><span class="o">.</span><span class="n">dims</span><span class="p">:</span>
+    <span class="k">if</span> <span class="p">(</span>
+        <span class="n">band_params</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+        <span class="ow">and</span> <span class="s2">"wavelength_3d"</span> <span class="ow">in</span> <span class="n">band_params</span><span class="o">.</span><span class="n">coords</span>
+        <span class="ow">and</span> <span class="s2">"wavelength"</span> <span class="ow">in</span> <span class="n">dataset</span><span class="o">.</span><span class="n">dims</span>
+    <span class="p">):</span>
         <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">assign_coords</span><span class="p">(</span>
             <span class="n">wavelength</span><span class="o">=</span><span class="n">band_params</span><span class="o">.</span><span class="n">coords</span><span class="p">[</span><span class="s2">"wavelength_3d"</span><span class="p">]</span><span class="o">.</span><span class="n">values</span>
         <span class="p">)</span>
@@ -5505,7 +5652,7 @@ Defaults to "nearest".</p></td>
 
 
 <h2 id="hypercoast.pace.read_pace_aop" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">read_pace_aop</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="s1">'h5netcdf'</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">read_pace_aop</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.pace.read_pace_aop" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -5532,21 +5679,21 @@ Defaults to "nearest".</p></td>
         <td><em>required</em></td>
       </tr>
       <tr>
-        <td><code>wavelengths</code></td>
-        <td><code>array-like</code></td>
-        <td><p>Specific wavelengths to select. If None, all wavelengths are selected.</p></td>
-        <td><em>required</em></td>
+        <td><code>engine</code></td>
+        <td><code>str</code></td>
+        <td><p>Explicit xarray engine. If None, uses the active HyperCoast backend.</p></td>
+        <td><code>None</code></td>
       </tr>
       <tr>
-        <td><code>method</code></td>
+        <td><code>backend</code></td>
         <td><code>str</code></td>
-        <td><p>Method to use for selection when wavelengths is not None. Defaults to "nearest".</p></td>
-        <td><em>required</em></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).</p></td>
+        <td><code>None</code></td>
       </tr>
       <tr>
         <td><code>**kwargs</code></td>
         <td></td>
-        <td><p>Additional keyword arguments to pass to the <code>sel</code> method when wavelengths is not None.</p></td>
+        <td><p>Additional keyword arguments to pass to <code>xr.open_dataset</code> (legacy backend).</p></td>
         <td><code>{}</code></td>
       </tr>
   </tbody>
@@ -5568,29 +5715,51 @@ Defaults to "nearest".</p></td>
 </table>
         <details class="quote">
           <summary>Source code in <code>hypercoast/pace.py</code></summary>
-          <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read_pace_aop</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="s2">"h5netcdf"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+          <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read_pace_aop</span><span class="p">(</span>
+    <span class="n">filepath</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">],</span>
+    <span class="n">engine</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
+<span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Reads PACE data from a given file and returns an xarray Dataset.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        filepath (str): Path to the file to read.</span>
-<span class="sd">        wavelengths (array-like, optional): Specific wavelengths to select. If None, all wavelengths are selected.</span>
-<span class="sd">        method (str, optional): Method to use for selection when wavelengths is not None. Defaults to "nearest".</span>
-<span class="sd">        **kwargs: Additional keyword arguments to pass to the `sel` method when wavelengths is not None.</span>
+<span class="sd">        engine (str, optional): Explicit xarray engine. If None, uses the active HyperCoast backend.</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">        **kwargs: Additional keyword arguments to pass to `xr.open_dataset` (legacy backend).</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        xr.Dataset: An xarray Dataset containing the PACE data.</span>
 <span class="sd">    """</span>
+    <span class="n">use_terrio</span> <span class="o">=</span> <span class="n">_use_terrio_pace</span><span class="p">(</span><span class="n">backend</span><span class="p">,</span> <span class="n">engine</span><span class="p">)</span>
+    <span class="n">explicit_terrio</span> <span class="o">=</span> <span class="n">use_terrio</span> <span class="ow">and</span> <span class="p">(</span><span class="n">backend</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">engine</span> <span class="o">==</span> <span class="s2">"terrio"</span><span class="p">)</span>
+    <span class="n">can_terrio</span><span class="p">,</span> <span class="n">md_kwargs</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">_split_pace_terrio_kwargs</span><span class="p">(</span><span class="n">kwargs</span><span class="p">,</span> <span class="n">explicit_terrio</span><span class="o">=</span><span class="n">explicit_terrio</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">use_terrio</span>
+        <span class="k">else</span> <span class="p">(</span><span class="kc">False</span><span class="p">,</span> <span class="p">{})</span>
+    <span class="p">)</span>
+    <span class="k">if</span> <span class="n">use_terrio</span> <span class="ow">and</span> <span class="n">can_terrio</span><span class="p">:</span>
+        <span class="n">geo</span> <span class="o">=</span> <span class="n">open_multidim_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"geophysical_data"</span><span class="p">,</span> <span class="o">**</span><span class="n">md_kwargs</span><span class="p">)</span>
+        <span class="n">wvl</span> <span class="o">=</span> <span class="n">open_multidim_dataset</span><span class="p">(</span>
+            <span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"sensor_band_parameters"</span><span class="p">,</span> <span class="o">**</span><span class="n">md_kwargs</span>
+        <span class="p">)</span>
+        <span class="n">dataset</span> <span class="o">=</span> <span class="n">open_multidim_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"navigation_data"</span><span class="p">,</span> <span class="o">**</span><span class="n">md_kwargs</span><span class="p">)</span>
+        <span class="n">dataset</span><span class="p">,</span> <span class="n">geo</span><span class="p">,</span> <span class="n">wvl</span> <span class="o">=</span> <span class="n">_normalize_pace_groups</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">geo</span><span class="p">,</span> <span class="n">wvl</span><span class="p">)</span>
+        <span class="n">rrs</span> <span class="o">=</span> <span class="n">geo</span><span class="p">[</span><span class="s2">"Rrs"</span><span class="p">]</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">eng</span> <span class="o">=</span> <span class="n">engine</span> <span class="ow">or</span> <span class="s2">"h5netcdf"</span>
+        <span class="n">rrs</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">eng</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"geophysical_data"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)[</span>
+            <span class="s2">"Rrs"</span>
+        <span class="p">]</span>
+        <span class="n">wvl</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span>
+            <span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">eng</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"sensor_band_parameters"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span>
+        <span class="p">)</span>
+        <span class="n">dataset</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span>
+            <span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">eng</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"navigation_data"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span>
+        <span class="p">)</span>
 
-    <span class="n">rrs</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">engine</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"geophysical_data"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)[</span>
-        <span class="s2">"Rrs"</span>
-    <span class="p">]</span>
-    <span class="n">wvl</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span>
-        <span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">engine</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"sensor_band_parameters"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span>
-    <span class="p">)</span>
-    <span class="n">dataset</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span>
-        <span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">engine</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"navigation_data"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span>
-    <span class="p">)</span>
     <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">set_coords</span><span class="p">((</span><span class="s2">"longitude"</span><span class="p">,</span> <span class="s2">"latitude"</span><span class="p">))</span>
     <span class="k">if</span> <span class="s2">"pixel_control_points"</span> <span class="ow">in</span> <span class="n">dataset</span><span class="o">.</span><span class="n">dims</span><span class="p">:</span>
         <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">rename</span><span class="p">({</span><span class="s2">"pixel_control_points"</span><span class="p">:</span> <span class="s2">"pixels_per_line"</span><span class="p">})</span>
@@ -5611,7 +5780,7 @@ Defaults to "nearest".</p></td>
 
 
 <h2 id="hypercoast.pace.read_pace_bgc" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">read_pace_bgc</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">variable</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="s1">'h5netcdf'</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">read_pace_bgc</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">variable</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.pace.read_pace_bgc" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -5619,7 +5788,7 @@ Defaults to "nearest".</p></td>
     <div class="doc doc-contents ">
 
       <p>Reads PACE BGC data from a specified file and returns an xarray Dataset.</p>
-<p>This function opens a dataset from a file using the specified engine,
+<p>This function opens a dataset from a file using the specified backend/engine,
 optionally selects a single variable, merges geophysical and navigation data,
 sets appropriate coordinates, and renames dimensions for easier use.</p>
 
@@ -5650,13 +5819,19 @@ from the geophysical_data group. If None, all variables are read. Defaults to No
       <tr>
         <td><code>engine</code></td>
         <td><code>str</code></td>
-        <td><p>The engine to use for reading the file. Defaults to "h5netcdf".</p></td>
-        <td><code>&#39;h5netcdf&#39;</code></td>
+        <td><p>Explicit xarray engine. If None, uses the active HyperCoast backend.</p></td>
+        <td><code>None</code></td>
+      </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).</p></td>
+        <td><code>None</code></td>
       </tr>
       <tr>
         <td><code>**kwargs</code></td>
         <td><code>Any</code></td>
-        <td><p>Additional keyword arguments to pass to <code>xr.open_dataset</code>.</p></td>
+        <td><p>Additional keyword arguments to pass to <code>xr.open_dataset</code> (legacy backend).</p></td>
         <td><code>{}</code></td>
       </tr>
   </tbody>
@@ -5677,23 +5852,19 @@ with merged geophysical and navigation data, set coordinates, and renamed dimens
     </tr>
   </tbody>
 </table>
-<p><strong>Examples:</strong></p>
-    <div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">dataset</span> <span class="o">=</span> <span class="n">read_pace_bgc</span><span class="p">(</span><span class="s2">"path/to/your/datafile.h5"</span><span class="p">,</span> <span class="n">variable</span><span class="o">=</span><span class="s2">"chlor_a"</span><span class="p">)</span>
-<span class="o">&gt;&gt;&gt;</span> <span class="nb">print</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
-</code></pre></div>
-
         <details class="quote">
           <summary>Source code in <code>hypercoast/pace.py</code></summary>
           <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read_pace_bgc</span><span class="p">(</span>
-    <span class="n">filepath</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">filepath</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">],</span>
     <span class="n">variable</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">engine</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"h5netcdf"</span><span class="p">,</span>
+    <span class="n">engine</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Reads PACE BGC data from a specified file and returns an xarray Dataset.</span>
 
-<span class="sd">    This function opens a dataset from a file using the specified engine,</span>
+<span class="sd">    This function opens a dataset from a file using the specified backend/engine,</span>
 <span class="sd">    optionally selects a single variable, merges geophysical and navigation data,</span>
 <span class="sd">    sets appropriate coordinates, and renames dimensions for easier use.</span>
 
@@ -5701,24 +5872,37 @@ with merged geophysical and navigation data, set coordinates, and renamed dimens
 <span class="sd">        filepath (str): The path to the file containing the PACE BGC data.</span>
 <span class="sd">        variable (Optional[str], optional): The specific variable to extract</span>
 <span class="sd">            from the geophysical_data group. If None, all variables are read. Defaults to None.</span>
-<span class="sd">        engine (str, optional): The engine to use for reading the file. Defaults to "h5netcdf".</span>
-<span class="sd">        **kwargs (Any): Additional keyword arguments to pass to `xr.open_dataset`.</span>
+<span class="sd">        engine (str, optional): Explicit xarray engine. If None, uses the active HyperCoast backend.</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">        **kwargs (Any): Additional keyword arguments to pass to `xr.open_dataset` (legacy backend).</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        xr.Dataset: An xarray Dataset containing the requested PACE BGC data,</span>
 <span class="sd">        with merged geophysical and navigation data, set coordinates, and renamed dimensions.</span>
-
-<span class="sd">    Example:</span>
-<span class="sd">        &gt;&gt;&gt; dataset = read_pace_bgc("path/to/your/datafile.h5", variable="chlor_a")</span>
-<span class="sd">        &gt;&gt;&gt; print(dataset)</span>
 <span class="sd">    """</span>
-
-    <span class="n">ds</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">engine</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"geophysical_data"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">variable</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="p">[</span><span class="n">variable</span><span class="p">]</span>
-    <span class="n">dataset</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span>
-        <span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">engine</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"navigation_data"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span>
+    <span class="n">use_terrio</span> <span class="o">=</span> <span class="n">_use_terrio_pace</span><span class="p">(</span><span class="n">backend</span><span class="p">,</span> <span class="n">engine</span><span class="p">)</span>
+    <span class="n">explicit_terrio</span> <span class="o">=</span> <span class="n">use_terrio</span> <span class="ow">and</span> <span class="p">(</span><span class="n">backend</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">engine</span> <span class="o">==</span> <span class="s2">"terrio"</span><span class="p">)</span>
+    <span class="n">can_terrio</span><span class="p">,</span> <span class="n">md_kwargs</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">_split_pace_terrio_kwargs</span><span class="p">(</span><span class="n">kwargs</span><span class="p">,</span> <span class="n">explicit_terrio</span><span class="o">=</span><span class="n">explicit_terrio</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">use_terrio</span>
+        <span class="k">else</span> <span class="p">(</span><span class="kc">False</span><span class="p">,</span> <span class="p">{})</span>
     <span class="p">)</span>
+    <span class="k">if</span> <span class="n">use_terrio</span> <span class="ow">and</span> <span class="n">can_terrio</span><span class="p">:</span>
+        <span class="n">geo</span> <span class="o">=</span> <span class="n">open_multidim_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"geophysical_data"</span><span class="p">,</span> <span class="o">**</span><span class="n">md_kwargs</span><span class="p">)</span>
+        <span class="n">dataset</span> <span class="o">=</span> <span class="n">open_multidim_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"navigation_data"</span><span class="p">,</span> <span class="o">**</span><span class="n">md_kwargs</span><span class="p">)</span>
+        <span class="n">dataset</span><span class="p">,</span> <span class="n">geo</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">_normalize_pace_groups</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">geo</span><span class="p">)</span>
+        <span class="n">ds</span> <span class="o">=</span> <span class="n">geo</span><span class="p">[</span><span class="n">variable</span><span class="p">]</span> <span class="k">if</span> <span class="n">variable</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">geo</span>
+        <span class="n">attrs</span> <span class="o">=</span> <span class="n">open_multidim_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="o">**</span><span class="n">md_kwargs</span><span class="p">)</span><span class="o">.</span><span class="n">attrs</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">eng</span> <span class="o">=</span> <span class="n">engine</span> <span class="ow">or</span> <span class="s2">"h5netcdf"</span>
+        <span class="n">ds</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">eng</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"geophysical_data"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">variable</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="p">[</span><span class="n">variable</span><span class="p">]</span>
+        <span class="n">dataset</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span>
+            <span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">eng</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"navigation_data"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span>
+        <span class="p">)</span>
+        <span class="n">attrs</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">eng</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span><span class="o">.</span><span class="n">attrs</span>
+
     <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">set_coords</span><span class="p">((</span><span class="s2">"longitude"</span><span class="p">,</span> <span class="s2">"latitude"</span><span class="p">))</span>
     <span class="k">if</span> <span class="s2">"pixel_control_points"</span> <span class="ow">in</span> <span class="n">dataset</span><span class="o">.</span><span class="n">dims</span><span class="p">:</span>
         <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">rename</span><span class="p">({</span><span class="s2">"pixel_control_points"</span><span class="p">:</span> <span class="s2">"pixels_per_line"</span><span class="p">})</span>
@@ -5729,7 +5913,6 @@ with merged geophysical and navigation data, set coordinates, and renamed dimens
             <span class="s2">"pixels_per_line"</span><span class="p">:</span> <span class="s2">"longitude"</span><span class="p">,</span>
         <span class="p">}</span>
     <span class="p">)</span>
-    <span class="n">attrs</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">engine</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span><span class="o">.</span><span class="n">attrs</span>
     <span class="n">dataset</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">attrs</span><span class="p">)</span>
 
     <span class="k">return</span> <span class="n">dataset</span>
@@ -5746,7 +5929,7 @@ with merged geophysical and navigation data, set coordinates, and renamed dimens
 
 
 <h2 id="hypercoast.pace.read_pace_chla" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">read_pace_chla</span><span class="p">(</span><span class="n">filepaths</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="s1">'h5netcdf'</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">read_pace_chla</span><span class="p">(</span><span class="n">filepaths</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.pace.read_pace_chla" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -5777,14 +5960,20 @@ applies a logarithmic transformation, and sets the coordinate reference system t
       </tr>
       <tr>
         <td><code>engine</code></td>
-        <td><code>str</code></td>
-        <td><p>The backend engine to use for reading files. Defaults to "h5netcdf".</p></td>
-        <td><code>&#39;h5netcdf&#39;</code></td>
+        <td><code>Optional[str]</code></td>
+        <td><p>Explicit xarray backend engine. If None, uses the active HyperCoast backend.</p></td>
+        <td><code>None</code></td>
+      </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>Optional[str]</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).</p></td>
+        <td><code>None</code></td>
       </tr>
       <tr>
         <td><code>**kwargs</code></td>
         <td></td>
-        <td><p>Additional keyword arguments to pass to <code>xr.open_dataset</code> or <code>xr.open_mfdataset</code>.</p></td>
+        <td><p>Additional keyword arguments to pass to <code>xr.open_mfdataset</code> (legacy backend).</p></td>
         <td><code>{}</code></td>
       </tr>
   </tbody>
@@ -5804,18 +5993,13 @@ applies a logarithmic transformation, and sets the coordinate reference system t
     </tr>
   </tbody>
 </table>
-<p><strong>Examples:</strong></p>
-    <p>Read chlorophyll-a data from a single file:</p>
-    <div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">chla_data</span> <span class="o">=</span> <span class="n">read_pace_chla</span><span class="p">(</span><span class="s1">'path/to/single/file.nc'</span><span class="p">)</span>
-</code></pre></div>
-    <p>Read and combine chlorophyll-a data from multiple files:</p>
-    <div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">chla_data</span> <span class="o">=</span> <span class="n">read_pace_chla</span><span class="p">([</span><span class="s1">'path/to/file1.nc'</span><span class="p">,</span> <span class="s1">'path/to/file2.nc'</span><span class="p">],</span> <span class="n">combine</span><span class="o">=</span><span class="s1">'by_coords'</span><span class="p">)</span>
-</code></pre></div>
-
         <details class="quote">
           <summary>Source code in <code>hypercoast/pace.py</code></summary>
           <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read_pace_chla</span><span class="p">(</span>
-    <span class="n">filepaths</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]],</span> <span class="n">engine</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"h5netcdf"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span>
+    <span class="n">filepaths</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]],</span>
+    <span class="n">engine</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">xr</span><span class="o">.</span><span class="n">DataArray</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Reads chlorophyll-a data from PACE files and applies a logarithmic transformation.</span>
@@ -5826,43 +6010,65 @@ applies a logarithmic transformation, and sets the coordinate reference system t
 
 <span class="sd">    Args:</span>
 <span class="sd">        filepaths: A string or a list of strings containing the file path(s) to the PACE chlorophyll-a data files.</span>
-<span class="sd">        engine: The backend engine to use for reading files. Defaults to "h5netcdf".</span>
-<span class="sd">        **kwargs: Additional keyword arguments to pass to `xr.open_dataset` or `xr.open_mfdataset`.</span>
+<span class="sd">        engine: Explicit xarray backend engine. If None, uses the active HyperCoast backend.</span>
+<span class="sd">        backend: I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">        **kwargs: Additional keyword arguments to pass to `xr.open_mfdataset` (legacy backend).</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        An xarray DataArray containing the logarithmically transformed chlorophyll-a data with updated attributes.</span>
-
-<span class="sd">    Examples:</span>
-<span class="sd">        Read chlorophyll-a data from a single file:</span>
-<span class="sd">        &gt;&gt;&gt; chla_data = read_pace_chla('path/to/single/file.nc')</span>
-
-<span class="sd">        Read and combine chlorophyll-a data from multiple files:</span>
-<span class="sd">        &gt;&gt;&gt; chla_data = read_pace_chla(['path/to/file1.nc', 'path/to/file2.nc'], combine='by_coords')</span>
 <span class="sd">    """</span>
 
     <span class="kn">import</span><span class="w"> </span><span class="nn">glob</span>
-    <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 
     <span class="n">date</span> <span class="o">=</span> <span class="kc">None</span>
-    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">filepaths</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">and</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">isfile</span><span class="p">(</span><span class="n">filepaths</span><span class="p">):</span>
-        <span class="n">filepaths</span> <span class="o">=</span> <span class="p">[</span><span class="n">filepaths</span><span class="p">]</span>
-    <span class="k">if</span> <span class="s2">"combine"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">kwargs</span><span class="p">:</span>
-        <span class="n">kwargs</span><span class="p">[</span><span class="s2">"combine"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"nested"</span>
-    <span class="k">if</span> <span class="s2">"concat_dim"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">kwargs</span><span class="p">:</span>
-        <span class="n">kwargs</span><span class="p">[</span><span class="s2">"concat_dim"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"date"</span>
-    <span class="n">dataset</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_mfdataset</span><span class="p">(</span><span class="n">filepaths</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">engine</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">filepaths</span><span class="p">,</span> <span class="nb">list</span><span class="p">):</span>
-        <span class="n">filepaths</span> <span class="o">=</span> <span class="n">glob</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="n">filepaths</span><span class="p">)</span>
-        <span class="n">filepaths</span><span class="o">.</span><span class="n">sort</span><span class="p">()</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">filepaths</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
+        <span class="n">fp_str</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">fspath</span><span class="p">(</span><span class="n">filepaths</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">isfile</span><span class="p">(</span><span class="n">fp_str</span><span class="p">):</span>
+            <span class="n">resolved_paths</span> <span class="o">=</span> <span class="p">[</span><span class="n">fp_str</span><span class="p">]</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">resolved_paths</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">glob</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="n">fp_str</span><span class="p">))</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">resolved_paths</span> <span class="o">=</span> <span class="p">[</span><span class="n">os</span><span class="o">.</span><span class="n">fspath</span><span class="p">(</span><span class="n">f</span><span class="p">)</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">filepaths</span><span class="p">]</span>
 
-    <span class="n">dates</span> <span class="o">=</span> <span class="p">[</span><span class="n">extract_date_from_filename</span><span class="p">(</span><span class="n">f</span><span class="p">)</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">filepaths</span><span class="p">]</span>
+    <span class="n">concat_dim</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"concat_dim"</span><span class="p">,</span> <span class="s2">"date"</span><span class="p">)</span>
+    <span class="n">preprocess</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"preprocess"</span><span class="p">)</span>
+    <span class="n">use_terrio</span> <span class="o">=</span> <span class="n">_use_terrio_pace</span><span class="p">(</span><span class="n">backend</span><span class="p">,</span> <span class="n">engine</span><span class="p">)</span>
+    <span class="n">explicit_terrio</span> <span class="o">=</span> <span class="n">use_terrio</span> <span class="ow">and</span> <span class="p">(</span><span class="n">backend</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">engine</span> <span class="o">==</span> <span class="s2">"terrio"</span><span class="p">)</span>
+    <span class="n">can_terrio</span><span class="p">,</span> <span class="n">md_kwargs</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">_split_pace_terrio_kwargs</span><span class="p">(</span>
+            <span class="n">kwargs</span><span class="p">,</span>
+            <span class="n">explicit_terrio</span><span class="o">=</span><span class="n">explicit_terrio</span><span class="p">,</span>
+            <span class="n">extra_supported</span><span class="o">=</span><span class="p">(</span><span class="s2">"combine"</span><span class="p">,</span> <span class="s2">"concat_dim"</span><span class="p">,</span> <span class="s2">"preprocess"</span><span class="p">),</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">use_terrio</span>
+        <span class="k">else</span> <span class="p">(</span><span class="kc">False</span><span class="p">,</span> <span class="p">{})</span>
+    <span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">use_terrio</span> <span class="ow">and</span> <span class="n">can_terrio</span> <span class="ow">and</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"combine"</span><span class="p">,</span> <span class="s2">"nested"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"nested"</span><span class="p">:</span>
+        <span class="n">datasets</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">resolved_paths</span><span class="p">:</span>
+            <span class="n">ds_item</span> <span class="o">=</span> <span class="n">open_multidim_dataset</span><span class="p">(</span><span class="n">f</span><span class="p">,</span> <span class="o">**</span><span class="n">md_kwargs</span><span class="p">)</span>
+            <span class="k">if</span> <span class="nb">callable</span><span class="p">(</span><span class="n">preprocess</span><span class="p">):</span>
+                <span class="n">ds_item</span> <span class="o">=</span> <span class="n">preprocess</span><span class="p">(</span><span class="n">ds_item</span><span class="p">)</span>
+            <span class="n">datasets</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">ds_item</span><span class="p">)</span>
+        <span class="n">dataset</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">datasets</span><span class="p">,</span> <span class="n">dim</span><span class="o">=</span><span class="n">concat_dim</span><span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">eng</span> <span class="o">=</span> <span class="n">engine</span> <span class="ow">or</span> <span class="s2">"h5netcdf"</span>
+        <span class="k">if</span> <span class="s2">"combine"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">kwargs</span><span class="p">:</span>
+            <span class="n">kwargs</span><span class="p">[</span><span class="s2">"combine"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"nested"</span>
+        <span class="k">if</span> <span class="s2">"concat_dim"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">kwargs</span><span class="p">:</span>
+            <span class="n">kwargs</span><span class="p">[</span><span class="s2">"concat_dim"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"date"</span>
+        <span class="n">dataset</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_mfdataset</span><span class="p">(</span><span class="n">resolved_paths</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">eng</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+
+    <span class="n">dates</span> <span class="o">=</span> <span class="p">[</span><span class="n">extract_date_from_filename</span><span class="p">(</span><span class="n">f</span><span class="p">)</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">resolved_paths</span><span class="p">]</span>
     <span class="n">date</span> <span class="o">=</span> <span class="p">[</span><span class="n">timestamp</span><span class="o">.</span><span class="n">strftime</span><span class="p">(</span><span class="s2">"%Y-%m-</span><span class="si">%d</span><span class="s2">"</span><span class="p">)</span> <span class="k">for</span> <span class="n">timestamp</span> <span class="ow">in</span> <span class="n">dates</span><span class="p">]</span>
     <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">assign_coords</span><span class="p">(</span><span class="n">date</span><span class="o">=</span><span class="p">(</span><span class="s2">"date"</span><span class="p">,</span> <span class="n">date</span><span class="p">))</span>
 
     <span class="n">chla</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">log10</span><span class="p">(</span><span class="n">dataset</span><span class="p">[</span><span class="s2">"chlor_a"</span><span class="p">])</span>
+    <span class="n">units</span> <span class="o">=</span> <span class="n">dataset</span><span class="p">[</span><span class="s2">"chlor_a"</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"units"</span><span class="p">,</span> <span class="s2">"mg m^-3"</span><span class="p">)</span>
     <span class="n">chla</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
         <span class="p">{</span>
-            <span class="s2">"units"</span><span class="p">:</span> <span class="sa">f</span><span class="s1">'lg(</span><span class="si">{</span><span class="n">dataset</span><span class="p">[</span><span class="s2">"chlor_a"</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"units"</span><span class="p">]</span><span class="si">}</span><span class="s1">)'</span><span class="p">,</span>
+            <span class="s2">"units"</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"lg(</span><span class="si">{</span><span class="n">units</span><span class="si">}</span><span class="s2">)"</span><span class="p">,</span>
         <span class="p">}</span>
     <span class="p">)</span>
 
@@ -5871,7 +6077,9 @@ applies a logarithmic transformation, and sets the coordinate reference system t
 
     <span class="n">chla</span> <span class="o">=</span> <span class="n">chla</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="s2">"lat"</span><span class="p">,</span> <span class="s2">"lon"</span><span class="p">,</span> <span class="s2">"date"</span><span class="p">)</span>
 
-    <span class="n">chla</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">write_crs</span><span class="p">(</span><span class="s2">"EPSG:4326"</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">attach_spatial_metadata</span><span class="p">(</span>
+        <span class="n">chla</span><span class="p">,</span> <span class="n">crs</span><span class="o">=</span><span class="s2">"EPSG:4326"</span><span class="p">,</span> <span class="n">x_dim</span><span class="o">=</span><span class="s2">"lon"</span><span class="p">,</span> <span class="n">y_dim</span><span class="o">=</span><span class="s2">"lat"</span><span class="p">,</span> <span class="n">set_crs_attr</span><span class="o">=</span><span class="kc">False</span>
+    <span class="p">)</span>
 
     <span class="k">return</span> <span class="n">chla</span>
 </code></pre></div>

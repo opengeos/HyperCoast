@@ -562,6 +562,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../examples/terrio_backend/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrio backend
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/terrio_remote_streaming/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrio remote streaming
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../examples/acolite/" class="md-nav__link">
         
   
@@ -3159,10 +3215,9 @@ across wavelengths. If no matching pixels are found, returns NaN values.</p></td
 <span class="sd">        xarray.DataArray: A 1D array containing the averaged reflectance values</span>
 <span class="sd">        across wavelengths. If no matching pixels are found, returns NaN values.</span>
 <span class="sd">    """</span>
-    <span class="k">if</span> <span class="n">dataset</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">crs</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">crs</span> <span class="o">=</span> <span class="n">get_crs</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">crs</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Dataset CRS not set. Please provide dataset with CRS info."</span><span class="p">)</span>
-
-    <span class="n">crs</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">crs</span><span class="o">.</span><span class="n">to_string</span><span class="p">()</span>
 
     <span class="c1"># Convert lat/lon to projected coords</span>
     <span class="n">x_proj</span><span class="p">,</span> <span class="n">y_proj</span> <span class="o">=</span> <span class="n">convert_coords</span><span class="p">([(</span><span class="n">lat</span><span class="p">,</span> <span class="n">lon</span><span class="p">)],</span> <span class="s2">"epsg:4326"</span><span class="p">,</span> <span class="n">crs</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
@@ -3196,7 +3251,7 @@ across wavelengths. If no matching pixels are found, returns NaN values.</p></td
 
 
 <h2 id="hypercoast.prisma.prisma_to_image" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">prisma_to_image</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">prisma_to_image</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.prisma.prisma_to_image" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -3248,10 +3303,18 @@ raster object will be returned instead of being saved. Defaults to None.</p></td
         <td><code>None</code></td>
       </tr>
       <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
+        <td><code>None</code></td>
+      </tr>
+      <tr>
         <td><code>**kwargs</code></td>
         <td><code>Any</code></td>
-        <td><p>Additional arguments passed to <code>leafmap.array_to_image</code>,
-including data type (<code>dtype</code>), compression, and colormap.</p></td>
+        <td><p>Additional arguments passed to the raster writer or
+<code>leafmap.array_to_image</code>, including data type (<code>dtype</code>), compression,
+and colormap.</p></td>
         <td><code>{}</code></td>
       </tr>
   </tbody>
@@ -3276,10 +3339,11 @@ the raster to disk and returns the output file path.</p></td>
         <details class="quote">
           <summary>Source code in <code>hypercoast/prisma.py</code></summary>
           <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">prisma_to_image</span><span class="p">(</span>
-    <span class="n">dataset</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
+    <span class="n">dataset</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">],</span>
     <span class="n">wavelengths</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">method</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"nearest"</span><span class="p">,</span>
     <span class="n">output</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
 <span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
@@ -3298,47 +3362,59 @@ the raster to disk and returns the output file path.</p></td>
 <span class="sd">            "nearest"). Defaults to "nearest".</span>
 <span class="sd">        output (str, optional): File path to save the output raster. If None, a</span>
 <span class="sd">            raster object will be returned instead of being saved. Defaults to None.</span>
-<span class="sd">        **kwargs (Any): Additional arguments passed to `leafmap.array_to_image`,</span>
-<span class="sd">            including data type (`dtype`), compression, and colormap.</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
+<span class="sd">        **kwargs (Any): Additional arguments passed to the raster writer or</span>
+<span class="sd">            `leafmap.array_to_image`, including data type (`dtype`), compression,</span>
+<span class="sd">            and colormap.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        Optional[rasterio.Dataset]: If `output` is None, returns the in-memory</span>
 <span class="sd">        raster object created from the dataset. If `output` is provided, saves</span>
 <span class="sd">        the raster to disk and returns the output file path.</span>
 <span class="sd">    """</span>
-    <span class="n">crs</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">crs</span>
-    <span class="n">transform</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">transform</span><span class="p">()</span>
+    <span class="n">active</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
 
-    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-        <span class="n">dataset</span> <span class="o">=</span> <span class="n">read_prisma</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
-
-    <span class="k">if</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
+        <span class="n">dataset</span> <span class="o">=</span> <span class="n">read_prisma</span><span class="p">(</span>
+            <span class="n">dataset</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="n">active</span>
+        <span class="p">)</span>
+    <span class="k">elif</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">sel</span><span class="p">(</span><span class="n">wavelength</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">)</span>
 
-    <span class="n">resolution</span> <span class="o">=</span> <span class="p">(</span><span class="n">transform</span><span class="o">.</span><span class="n">a</span><span class="p">,</span> <span class="n">transform</span><span class="o">.</span><span class="n">e</span><span class="p">)</span>
+    <span class="n">crs</span> <span class="o">=</span> <span class="n">get_crs</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
+    <span class="n">transform</span> <span class="o">=</span> <span class="n">get_transform</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
+    <span class="n">resolution</span> <span class="o">=</span> <span class="p">(</span><span class="n">transform</span><span class="o">.</span><span class="n">a</span><span class="p">,</span> <span class="n">transform</span><span class="o">.</span><span class="n">e</span><span class="p">)</span> <span class="k">if</span> <span class="n">transform</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span>
 
     <span class="n">output_array</span> <span class="o">=</span> <span class="n">dataset</span><span class="p">[</span><span class="s2">"reflectance"</span><span class="p">]</span><span class="o">.</span><span class="n">values</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">output_array</span><span class="p">)):</span>
         <span class="nb">print</span><span class="p">(</span><span class="s2">"Warning: All reflectance values are NaN. Output image will be blank."</span><span class="p">)</span>
         <span class="k">return</span> <span class="kc">None</span>
 
-    <span class="n">output_dtype</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"dtype"</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+    <span class="n">output_dtype</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"dtype"</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
 
     <span class="n">vmin</span><span class="p">,</span> <span class="n">vmax</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nanpercentile</span><span class="p">(</span><span class="n">output_array</span><span class="p">,</span> <span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">98</span><span class="p">))</span>
     <span class="n">output_array</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">output_array</span><span class="p">,</span> <span class="n">vmin</span><span class="p">,</span> <span class="n">vmax</span><span class="p">)</span>
 
     <span class="k">if</span> <span class="n">output_dtype</span> <span class="o">==</span> <span class="n">np</span><span class="o">.</span><span class="n">uint8</span><span class="p">:</span>
-        <span class="n">output_array</span> <span class="o">=</span> <span class="p">((</span><span class="n">output_array</span> <span class="o">-</span> <span class="n">vmin</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="n">vmax</span> <span class="o">-</span> <span class="n">vmin</span><span class="p">)</span> <span class="o">*</span> <span class="mi">255</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">uint8</span><span class="p">)</span>
+        <span class="n">denom</span> <span class="o">=</span> <span class="n">vmax</span> <span class="o">-</span> <span class="n">vmin</span>
+        <span class="k">if</span> <span class="n">denom</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="n">output_array</span> <span class="o">=</span> <span class="p">((</span><span class="n">output_array</span> <span class="o">-</span> <span class="n">vmin</span><span class="p">)</span> <span class="o">/</span> <span class="n">denom</span> <span class="o">*</span> <span class="mi">255</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">uint8</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">output_array</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros_like</span><span class="p">(</span><span class="n">output_array</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint8</span><span class="p">)</span>
+        <span class="n">dtype_arg</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">uint8</span>
     <span class="k">else</span><span class="p">:</span>
-        <span class="n">kwargs</span><span class="p">[</span><span class="s2">"dtype"</span><span class="p">]</span> <span class="o">=</span> <span class="n">output_dtype</span>
+        <span class="n">dtype_arg</span> <span class="o">=</span> <span class="n">output_dtype</span>
 
-    <span class="n">result</span> <span class="o">=</span> <span class="n">array_to_image</span><span class="p">(</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="n">export_to_image</span><span class="p">(</span>
         <span class="n">output_array</span><span class="p">,</span>
         <span class="n">output</span><span class="o">=</span><span class="n">output</span><span class="p">,</span>
+        <span class="n">backend</span><span class="o">=</span><span class="n">active</span><span class="p">,</span>
         <span class="n">transpose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
         <span class="n">crs</span><span class="o">=</span><span class="n">crs</span><span class="p">,</span>
         <span class="n">transform</span><span class="o">=</span><span class="n">transform</span><span class="p">,</span>
         <span class="n">cellsize</span><span class="o">=</span><span class="n">resolution</span><span class="p">,</span>
+        <span class="n">dtype</span><span class="o">=</span><span class="n">dtype_arg</span><span class="p">,</span>
         <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
     <span class="p">)</span>
 
@@ -3356,7 +3432,7 @@ the raster to disk and returns the output file path.</p></td>
 
 
 <h2 id="hypercoast.prisma.read_prisma" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">read_prisma</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">read_prisma</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.prisma.read_prisma" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -3403,6 +3479,13 @@ all available wavelengths are included.</p></td>
         <td><code>&#39;nearest&#39;</code></td>
       </tr>
       <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
+        <td><code>None</code></td>
+      </tr>
+      <tr>
         <td><code>**kwargs</code></td>
         <td><code>Any</code></td>
         <td><p>Additional keyword arguments passed to wavelength
@@ -3421,26 +3504,20 @@ selection.</p></td>
   </thead>
   <tbody>
     <tr>
-      <td><code>Tuple[xr.Dataset, str, Affine, Tuple[float, float]]</code></td>
-      <td><ul>
-<li>An xarray.Dataset containing reflectance data with coordinates.<ul>
-<li>The CRS as an EPSG string.</li>
-<li>The affine transform describing spatial referencing.</li>
-<li>The cell size as a tuple (x_res, y_res).</li>
-</ul>
-</li>
-</ul></td>
+      <td><code>xr.Dataset</code></td>
+      <td><p>Dataset containing reflectance data with coordinates and CRS.</p></td>
     </tr>
   </tbody>
 </table>
         <details class="quote">
           <summary>Source code in <code>hypercoast/prisma.py</code></summary>
           <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read_prisma</span><span class="p">(</span>
-    <span class="n">filepath</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">filepath</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">],</span>
     <span class="n">wavelengths</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">method</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"nearest"</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">Affine</span><span class="p">,</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]]:</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Reads PRISMA hyperspectral Level-2 .he5 data and returns an xarray dataset with</span>
 <span class="sd">    reflectance values, associated wavelengths, and geospatial metadata.</span>
@@ -3457,16 +3534,59 @@ selection.</p></td>
 <span class="sd">            all available wavelengths are included.</span>
 <span class="sd">        method (str, optional): Method used when selecting wavelengths (e.g.,</span>
 <span class="sd">            "nearest"). Defaults to "nearest".</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
 <span class="sd">        **kwargs (Any): Additional keyword arguments passed to wavelength</span>
 <span class="sd">            selection.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        Tuple[xr.Dataset, str, Affine, Tuple[float, float]]:</span>
-<span class="sd">            - An xarray.Dataset containing reflectance data with coordinates.</span>
-<span class="sd">            - The CRS as an EPSG string.</span>
-<span class="sd">            - The affine transform describing spatial referencing.</span>
-<span class="sd">            - The cell size as a tuple (x_res, y_res).</span>
+<span class="sd">        xr.Dataset: Dataset containing reflectance data with coordinates and CRS.</span>
 <span class="sd">    """</span>
+    <span class="n">active</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">active</span> <span class="o">==</span> <span class="s2">"terrio"</span><span class="p">:</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">terrio</span><span class="w"> </span><span class="kn">import</span> <span class="n">hyperspectral</span> <span class="k">as</span> <span class="n">hs</span>
+
+        <span class="n">cube</span> <span class="o">=</span> <span class="n">hs</span><span class="o">.</span><span class="n">open_hyperspectral</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">sensor</span><span class="o">=</span><span class="s2">"prisma"</span><span class="p">)</span>
+        <span class="n">ds</span> <span class="o">=</span> <span class="n">cube_to_xarray</span><span class="p">(</span><span class="n">cube</span><span class="p">,</span> <span class="n">dims</span><span class="o">=</span><span class="s2">"yxw"</span><span class="p">,</span> <span class="n">lazy</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">ds</span><span class="p">[</span><span class="s2">"reflectance"</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
+            <span class="p">{</span>
+                <span class="s2">"units"</span><span class="p">:</span> <span class="s2">"unitless"</span><span class="p">,</span>
+                <span class="s2">"_FillValue"</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span>
+                <span class="s2">"standard_name"</span><span class="p">:</span> <span class="s2">"reflectance"</span><span class="p">,</span>
+                <span class="s2">"long_name"</span><span class="p">:</span> <span class="s2">"Combined atmospherically corrected surface reflectance"</span><span class="p">,</span>
+            <span class="p">}</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="s2">"wavelength"</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">coords</span><span class="p">:</span>
+            <span class="n">ds</span><span class="p">[</span><span class="s2">"wavelength"</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
+                <span class="p">{</span><span class="s2">"long_name"</span><span class="p">:</span> <span class="s2">"center wavelength"</span><span class="p">,</span> <span class="s2">"units"</span><span class="p">:</span> <span class="s2">"nm"</span><span class="p">}</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="s2">"x"</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">coords</span><span class="p">:</span>
+            <span class="n">ds</span><span class="p">[</span><span class="s2">"x"</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"units"</span><span class="p">,</span> <span class="s2">"m"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="s2">"y"</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">coords</span><span class="p">:</span>
+            <span class="n">ds</span><span class="p">[</span><span class="s2">"y"</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"units"</span><span class="p">,</span> <span class="s2">"m"</span><span class="p">)</span>
+
+        <span class="n">crs_str</span> <span class="o">=</span> <span class="n">get_crs</span><span class="p">(</span><span class="n">ds</span><span class="p">)</span> <span class="ow">or</span> <span class="n">ds</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"crs"</span><span class="p">)</span>
+        <span class="n">global_atts</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">attrs</span><span class="p">)</span>
+        <span class="n">global_atts</span><span class="p">[</span><span class="s2">"Conventions"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"CF-1.6"</span>
+        <span class="n">ds</span><span class="o">.</span><span class="n">attrs</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span>
+            <span class="n">units</span><span class="o">=</span><span class="s2">"unitless"</span><span class="p">,</span>
+            <span class="n">_FillValue</span><span class="o">=-</span><span class="mi">9999</span><span class="p">,</span>
+            <span class="n">grid_mapping</span><span class="o">=</span><span class="s2">"crs"</span><span class="p">,</span>
+            <span class="n">standard_name</span><span class="o">=</span><span class="s2">"reflectance"</span><span class="p">,</span>
+            <span class="n">long_name</span><span class="o">=</span><span class="s2">"atmospherically corrected surface reflectance"</span><span class="p">,</span>
+            <span class="n">crs</span><span class="o">=</span><span class="n">crs_str</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="n">ds</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">global_atts</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">crs_str</span><span class="p">:</span>
+            <span class="n">ds</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"crs"</span><span class="p">]</span> <span class="o">=</span> <span class="n">crs_str</span>
+
+        <span class="k">if</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">sel</span><span class="p">(</span><span class="n">wavelength</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">ds</span>
+
+    <span class="kn">import</span><span class="w"> </span><span class="nn">h5py</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">rioxarray</span>  <span class="c1"># noqa: F401 -- registers .rio accessor</span>
+
     <span class="k">with</span> <span class="n">h5py</span><span class="o">.</span><span class="n">File</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="s2">"r"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
         <span class="n">vnir_cube_path</span> <span class="o">=</span> <span class="s2">"HDFEOS/SWATHS/PRS_L2D_HCO/Data Fields/VNIR_Cube"</span>
         <span class="n">swir_cube_path</span> <span class="o">=</span> <span class="s2">"HDFEOS/SWATHS/PRS_L2D_HCO/Data Fields/SWIR_Cube"</span>
@@ -3562,6 +3682,9 @@ selection.</p></td>
         <span class="n">crs</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">crs</span><span class="o">.</span><span class="n">to_string</span><span class="p">(),</span>
     <span class="p">)</span>
     <span class="n">ds</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">global_atts</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">sel</span><span class="p">(</span><span class="n">wavelength</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 
     <span class="k">return</span> <span class="n">ds</span>
 </code></pre></div>

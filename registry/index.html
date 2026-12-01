@@ -562,6 +562,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../examples/terrio_backend/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrio backend
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/terrio_remote_streaming/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrio remote streaming
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../examples/acolite/" class="md-nav__link">
         
   
@@ -3660,7 +3716,7 @@ SensorHandler        </code>
 
 
 <h2 id="hypercoast.registry.extract_sensor" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">extract_sensor</span><span class="p">(</span><span class="n">sensor</span><span class="p">,</span> <span class="n">data</span><span class="p">,</span> <span class="n">lat</span><span class="p">,</span> <span class="n">lon</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">extract_sensor</span><span class="p">(</span><span class="n">sensor</span><span class="p">,</span> <span class="n">data</span><span class="p">,</span> <span class="n">lat</span><span class="p">,</span> <span class="n">lon</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.registry.extract_sensor" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -3703,6 +3759,13 @@ SensorHandler        </code>
         <td><code>float</code></td>
         <td><p>Longitude of the point to extract.</p></td>
         <td><em>required</em></td>
+      </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>Optional[str]</code></td>
+        <td><p>Optional I/O backend (<code>"terrio"</code> or <code>"legacy"</code>) when <code>data</code>
+is a file path.</p></td>
+        <td><code>None</code></td>
       </tr>
       <tr>
         <td><code>**kwargs</code></td>
@@ -3749,6 +3812,7 @@ SensorHandler        </code>
     <span class="n">data</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
     <span class="n">lat</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span>
     <span class="n">lon</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">xr</span><span class="o">.</span><span class="n">DataArray</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Extract a point spectrum using the registered extractor.</span>
@@ -3758,6 +3822,8 @@ SensorHandler        </code>
 <span class="sd">        data: Dataset or local path accepted by the sensor reader.</span>
 <span class="sd">        lat: Latitude of the point to extract.</span>
 <span class="sd">        lon: Longitude of the point to extract.</span>
+<span class="sd">        backend: Optional I/O backend (``"terrio"`` or ``"legacy"``) when ``data``</span>
+<span class="sd">            is a file path.</span>
 <span class="sd">        **kwargs: Additional extractor keyword arguments.</span>
 
 <span class="sd">    Returns:</span>
@@ -3770,7 +3836,7 @@ SensorHandler        </code>
     <span class="k">if</span> <span class="n">handler</span><span class="o">.</span><span class="n">extract</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">handler</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> has no registered extractor."</span><span class="p">)</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
-        <span class="n">data</span> <span class="o">=</span> <span class="n">read_sensor</span><span class="p">(</span><span class="n">sensor</span><span class="p">,</span> <span class="n">data</span><span class="p">)</span>
+        <span class="n">data</span> <span class="o">=</span> <span class="n">read_sensor</span><span class="p">(</span><span class="n">sensor</span><span class="p">,</span> <span class="n">data</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="n">backend</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">handler</span><span class="o">.</span><span class="n">extract</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">lat</span><span class="p">,</span> <span class="n">lon</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 </code></pre></div>
         </details>
@@ -4007,7 +4073,7 @@ SensorHandler        </code>
 
 
 <h2 id="hypercoast.registry.read_sensor" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">read_sensor</span><span class="p">(</span><span class="n">sensor</span><span class="p">,</span> <span class="n">source</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">read_sensor</span><span class="p">(</span><span class="n">sensor</span><span class="p">,</span> <span class="n">source</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.registry.read_sensor" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -4038,6 +4104,13 @@ SensorHandler        </code>
         <td><code>Any</code></td>
         <td><p>Local source path or object accepted by the sensor reader.</p></td>
         <td><em>required</em></td>
+      </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>Optional[str]</code></td>
+        <td><p>Optional I/O backend (<code>"terrio"</code> or <code>"legacy"</code>). Defaults to
+the active backend from :func:<code>get_io_backend</code>.</p></td>
+        <td><code>None</code></td>
       </tr>
       <tr>
         <td><code>**kwargs</code></td>
@@ -4079,12 +4152,19 @@ SensorHandler        </code>
 </table>
         <details class="quote">
           <summary>Source code in <code>hypercoast/registry.py</code></summary>
-          <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read_sensor</span><span class="p">(</span><span class="n">sensor</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">:</span>
+          <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read_sensor</span><span class="p">(</span>
+    <span class="n">sensor</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">source</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Read sensor data using the registered reader.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        sensor: Sensor name or alias.</span>
 <span class="sd">        source: Local source path or object accepted by the sensor reader.</span>
+<span class="sd">        backend: Optional I/O backend (``"terrio"`` or ``"legacy"``). Defaults to</span>
+<span class="sd">            the active backend from :func:`get_io_backend`.</span>
 <span class="sd">        **kwargs: Additional reader keyword arguments.</span>
 
 <span class="sd">    Returns:</span>
@@ -4096,6 +4176,8 @@ SensorHandler        </code>
     <span class="n">handler</span> <span class="o">=</span> <span class="n">get_sensor</span><span class="p">(</span><span class="n">sensor</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">handler</span><span class="o">.</span><span class="n">read</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">handler</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> has no registered reader."</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">backend</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">kwargs</span><span class="p">[</span><span class="s2">"backend"</span><span class="p">]</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">handler</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 </code></pre></div>
         </details>
@@ -4325,7 +4407,7 @@ SensorHandler        </code>
 
 
 <h2 id="hypercoast.registry.sensor_to_image" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">sensor_to_image</span><span class="p">(</span><span class="n">sensor</span><span class="p">,</span> <span class="n">data</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">sensor_to_image</span><span class="p">(</span><span class="n">sensor</span><span class="p">,</span> <span class="n">data</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.registry.sensor_to_image" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -4361,6 +4443,13 @@ SensorHandler        </code>
         <td><code>output</code></td>
         <td><code>Optional[str]</code></td>
         <td><p>Optional output image path.</p></td>
+        <td><code>None</code></td>
+      </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>Optional[str]</code></td>
+        <td><p>Optional I/O backend (<code>"terrio"</code> or <code>"legacy"</code>). Defaults to
+the active backend from :func:<code>get_io_backend</code>.</p></td>
         <td><code>None</code></td>
       </tr>
       <tr>
@@ -4407,6 +4496,7 @@ SensorHandler        </code>
     <span class="n">sensor</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">data</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
     <span class="n">output</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
 <span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Convert sensor data to an image using the registered converter.</span>
@@ -4415,6 +4505,8 @@ SensorHandler        </code>
 <span class="sd">        sensor: Sensor name or alias.</span>
 <span class="sd">        data: Dataset or local path accepted by the image converter.</span>
 <span class="sd">        output: Optional output image path.</span>
+<span class="sd">        backend: Optional I/O backend (``"terrio"`` or ``"legacy"``). Defaults to</span>
+<span class="sd">            the active backend from :func:`get_io_backend`.</span>
 <span class="sd">        **kwargs: Additional image converter keyword arguments.</span>
 
 <span class="sd">    Returns:</span>
@@ -4426,6 +4518,8 @@ SensorHandler        </code>
     <span class="n">handler</span> <span class="o">=</span> <span class="n">get_sensor</span><span class="p">(</span><span class="n">sensor</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">handler</span><span class="o">.</span><span class="n">to_image</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">handler</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> has no registered image converter."</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">backend</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">kwargs</span><span class="p">[</span><span class="s2">"backend"</span><span class="p">]</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">handler</span><span class="o">.</span><span class="n">to_image</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="n">output</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 </code></pre></div>
         </details>

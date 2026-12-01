@@ -562,6 +562,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../examples/terrio_backend/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrio backend
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/terrio_remote_streaming/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrio remote streaming
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../examples/acolite/" class="md-nav__link">
         
   
@@ -3467,7 +3523,7 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
 
 
 <h2 id="hypercoast.emit.band_mask" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">band_mask</span><span class="p">(</span><span class="n">filepath</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">band_mask</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.emit.band_mask" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -3493,6 +3549,13 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
         <td><p>An EMIT L2A Mask netCDF file.</p></td>
         <td><em>required</em></td>
       </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
+        <td><code>None</code></td>
+      </tr>
   </tbody>
 </table>
 <p><strong>Returns:</strong></p>
@@ -3512,25 +3575,34 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
 </table>
         <details class="quote">
           <summary>Source code in <code>hypercoast/emit.py</code></summary>
-          <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">band_mask</span><span class="p">(</span><span class="n">filepath</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
+          <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">band_mask</span><span class="p">(</span>
+    <span class="n">filepath</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">],</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Unpacks the packed band mask to apply to the dataset. Can be used manually or as an input in the emit_xarray() function.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        filepath (str): An EMIT L2A Mask netCDF file.</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        numpy.ndarray: A numpy array that can be used with the emit_xarray function to apply a band mask.</span>
 <span class="sd">    """</span>
-    <span class="c1"># Open Dataset</span>
+    <span class="n">active</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">active</span> <span class="o">==</span> <span class="s2">"terrio"</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">terrio</span><span class="w"> </span><span class="kn">import</span> <span class="n">hyperspectral</span> <span class="k">as</span> <span class="n">hs</span>
+
+        <span class="n">mask_ds</span> <span class="o">=</span> <span class="n">open_multidim_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">mask_and_scale</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+        <span class="n">bmask</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">mask_ds</span><span class="p">[</span><span class="s2">"band_mask"</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint8</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">hs</span><span class="o">.</span><span class="n">unpack_emit_band_mask</span><span class="p">(</span><span class="n">bmask</span><span class="p">,</span> <span class="n">out_bands</span><span class="o">=</span><span class="mi">285</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">uint8</span><span class="p">)</span>
+
+    <span class="c1"># Legacy h5netcdf path</span>
     <span class="n">mask_ds</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="s2">"h5netcdf"</span><span class="p">)</span>
-    <span class="c1"># Open band_mask and convert to uint8</span>
     <span class="n">bmask</span> <span class="o">=</span> <span class="n">mask_ds</span><span class="o">.</span><span class="n">band_mask</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s2">"uint8"</span><span class="p">)</span>
-    <span class="c1"># Print Flags used</span>
     <span class="n">unpacked_bmask</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">unpackbits</span><span class="p">(</span><span class="n">bmask</span><span class="p">,</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
-    <span class="c1"># Remove bands &gt; 285</span>
     <span class="n">unpacked_bmask</span> <span class="o">=</span> <span class="n">unpacked_bmask</span><span class="p">[:,</span> <span class="p">:,</span> <span class="mi">0</span><span class="p">:</span><span class="mi">285</span><span class="p">]</span>
-    <span class="c1"># Check for data bands and build mask</span>
     <span class="k">return</span> <span class="n">unpacked_bmask</span>
 </code></pre></div>
         </details>
@@ -3598,7 +3670,7 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
 
 
 <h2 id="hypercoast.emit.emit_to_image" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">emit_to_image</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">emit_to_image</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.emit.emit_to_image" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -3639,13 +3711,20 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
       <tr>
         <td><code>output</code></td>
         <td><code>str</code></td>
-        <td><p>The file path where the image will be saved. If None, the image will be returned as a PIL Image object. Defaults to None.</p></td>
+        <td><p>The file path where the image will be saved. If None, the image will be returned as an in-memory raster object. Defaults to None.</p></td>
+        <td><code>None</code></td>
+      </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
         <td><code>None</code></td>
       </tr>
       <tr>
         <td><code>**kwargs</code></td>
         <td></td>
-        <td><p>Additional keyword arguments to be passed to <code>leafmap.array_to_image</code>.</p></td>
+        <td><p>Additional keyword arguments to be passed to the raster writer or <code>leafmap.array_to_image</code>.</p></td>
         <td><code>{}</code></td>
       </tr>
   </tbody>
@@ -3660,18 +3739,19 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
   </thead>
   <tbody>
     <tr>
-      <td><code>rasterio.Dataset or None</code></td>
-      <td><p>The image converted from the dataset. If <code>output</code> is provided, the image will be saved to the specified file and the function will return None.</p></td>
+      <td><code>rasterio.Dataset, terrio.Raster, str, or None</code></td>
+      <td><p>The image converted from the dataset or the output file path.</p></td>
     </tr>
   </tbody>
 </table>
         <details class="quote">
           <summary>Source code in <code>hypercoast/emit.py</code></summary>
           <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">emit_to_image</span><span class="p">(</span>
-    <span class="n">data</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
+    <span class="n">data</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">],</span>
     <span class="n">wavelengths</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Union</span><span class="p">[</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">method</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"nearest"</span><span class="p">,</span>
     <span class="n">output</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
 <span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
@@ -3681,22 +3761,64 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
 <span class="sd">        data (xarray.Dataset or str): The dataset containing the EMIT data or the file path to the dataset.</span>
 <span class="sd">        wavelengths (array-like, optional): The specific wavelengths to select. If None, all wavelengths are selected. Defaults to None.</span>
 <span class="sd">        method (str, optional): The method to use for data selection. Defaults to "nearest".</span>
-<span class="sd">        output (str, optional): The file path where the image will be saved. If None, the image will be returned as a PIL Image object. Defaults to None.</span>
-<span class="sd">        **kwargs: Additional keyword arguments to be passed to `leafmap.array_to_image`.</span>
+<span class="sd">        output (str, optional): The file path where the image will be saved. If None, the image will be returned as an in-memory raster object. Defaults to None.</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
+<span class="sd">        **kwargs: Additional keyword arguments to be passed to the raster writer or `leafmap.array_to_image`.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        rasterio.Dataset or None: The image converted from the dataset. If `output` is provided, the image will be saved to the specified file and the function will return None.</span>
+<span class="sd">        rasterio.Dataset, terrio.Raster, str, or None: The image converted from the dataset or the output file path.</span>
 <span class="sd">    """</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">leafmap</span><span class="w"> </span><span class="kn">import</span> <span class="n">array_to_image</span>
+    <span class="n">active</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
 
-    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-        <span class="n">data</span> <span class="o">=</span> <span class="n">read_emit</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">ortho</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="k">if</span> <span class="p">(</span>
+        <span class="n">active</span> <span class="o">==</span> <span class="s2">"terrio"</span>
+        <span class="ow">and</span> <span class="n">output</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+        <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">))</span>
+        <span class="ow">and</span> <span class="nb">set</span><span class="p">(</span><span class="n">kwargs</span><span class="o">.</span><span class="n">keys</span><span class="p">())</span> <span class="o">&lt;=</span> <span class="p">{</span><span class="s2">"driver"</span><span class="p">,</span> <span class="s2">"compress"</span><span class="p">}</span>
+    <span class="p">):</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">terrio</span><span class="w"> </span><span class="kn">import</span> <span class="n">hyperspectral</span> <span class="k">as</span> <span class="n">hs</span>
 
-    <span class="n">ds</span> <span class="o">=</span> <span class="n">data</span><span class="p">[</span><span class="s2">"reflectance"</span><span class="p">]</span>
+        <span class="n">cube</span> <span class="o">=</span> <span class="n">hs</span><span class="o">.</span><span class="n">open_hyperspectral</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">sensor</span><span class="o">=</span><span class="s2">"emit"</span><span class="p">,</span> <span class="n">ortho</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">wl_list</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">wl_list</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">w</span><span class="p">)</span> <span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="n">wavelengths</span><span class="p">]</span>
+                <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">wavelengths</span><span class="p">,</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">))</span>
+                <span class="k">else</span> <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">wavelengths</span><span class="p">)]</span>
+            <span class="p">)</span>
+        <span class="n">driver</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"driver"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="p">(</span>
+            <span class="s2">"GTiff"</span> <span class="k">if</span> <span class="nb">str</span><span class="p">(</span><span class="n">output</span><span class="p">)</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">".tiff"</span><span class="p">)</span> <span class="k">else</span> <span class="s2">"COG"</span>
+        <span class="p">)</span>
+        <span class="n">compress</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"compress"</span><span class="p">,</span> <span class="s2">"DEFLATE"</span><span class="p">)</span>
+        <span class="n">out_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">dirname</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">abspath</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">output</span><span class="p">)))</span>
+        <span class="k">if</span> <span class="n">out_dir</span><span class="p">:</span>
+            <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">out_dir</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">hs</span><span class="o">.</span><span class="n">to_image</span><span class="p">(</span>
+            <span class="n">cube</span><span class="p">,</span>
+            <span class="n">output</span><span class="p">,</span>
+            <span class="n">wavelengths</span><span class="o">=</span><span class="n">wl_list</span><span class="p">,</span>
+            <span class="n">method</span><span class="o">=</span><span class="n">method</span> <span class="ow">or</span> <span class="s2">"nearest"</span><span class="p">,</span>
+            <span class="n">driver</span><span class="o">=</span><span class="n">driver</span><span class="p">,</span>
+            <span class="n">compress</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">compress</span><span class="p">)</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span> <span class="k">if</span> <span class="n">compress</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="nb">str</span><span class="p">(</span><span class="n">output</span><span class="p">)</span>
 
-    <span class="k">if</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">sel</span><span class="p">(</span><span class="n">wavelength</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">array_to_image</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="n">transpose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="n">output</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
+        <span class="n">data</span> <span class="o">=</span> <span class="n">read_emit</span><span class="p">(</span>
+            <span class="n">data</span><span class="p">,</span>
+            <span class="n">ortho</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+            <span class="n">wavelengths</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span>
+            <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">,</span>
+            <span class="n">backend</span><span class="o">=</span><span class="n">active</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="n">ds</span> <span class="o">=</span> <span class="n">data</span><span class="p">[</span><span class="s2">"reflectance"</span><span class="p">]</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">ds</span> <span class="o">=</span> <span class="n">data</span><span class="p">[</span><span class="s2">"reflectance"</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">sel</span><span class="p">(</span><span class="n">wavelength</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">)</span>
+
+    <span class="k">return</span> <span class="n">export_to_image</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="n">output</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="n">active</span><span class="p">,</span> <span class="n">transpose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 </code></pre></div>
         </details>
     </div>
@@ -3710,7 +3832,7 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
 
 
 <h2 id="hypercoast.emit.emit_to_netcdf" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">emit_to_netcdf</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">output</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">emit_to_netcdf</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">output</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.emit.emit_to_netcdf" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -3743,6 +3865,26 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
         <td><em>required</em></td>
       </tr>
       <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
+        <td><code>None</code></td>
+      </tr>
+      <tr>
+        <td><code>wavelengths</code></td>
+        <td><code>array-like</code></td>
+        <td><p>Specific wavelengths to select when
+exporting from a file path with the <code>terrio</code> backend.</p></td>
+        <td><code>None</code></td>
+      </tr>
+      <tr>
+        <td><code>method</code></td>
+        <td><code>str</code></td>
+        <td><p>Wavelength selection method. Defaults to <code>"nearest"</code>.</p></td>
+        <td><code>&#39;nearest&#39;</code></td>
+      </tr>
+      <tr>
         <td><code>**kwargs</code></td>
         <td></td>
         <td><p>Additional keyword arguments to be passed to <code>xarray.Dataset.to_netcdf</code>.</p></td>
@@ -3752,20 +3894,97 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
 </table>
         <details class="quote">
           <summary>Source code in <code>hypercoast/emit.py</code></summary>
-          <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">emit_to_netcdf</span><span class="p">(</span><span class="n">data</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="n">output</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+          <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">emit_to_netcdf</span><span class="p">(</span>
+    <span class="n">data</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">],</span>
+    <span class="n">output</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">wavelengths</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Union</span><span class="p">[</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">method</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"nearest"</span><span class="p">,</span>
+    <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Transposes an EMIT dataset and saves it as a NetCDF file.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        data (xarray.Dataset or str): The dataset containing the EMIT data or the file path to the dataset.</span>
 <span class="sd">        output (str): The file path where the NetCDF file will be saved.</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
+<span class="sd">        wavelengths (array-like, optional): Specific wavelengths to select when</span>
+<span class="sd">            exporting from a file path with the ``terrio`` backend.</span>
+<span class="sd">        method (str, optional): Wavelength selection method. Defaults to ``"nearest"``.</span>
 <span class="sd">        **kwargs: Additional keyword arguments to be passed to `xarray.Dataset.to_netcdf`.</span>
 
 <span class="sd">    """</span>
-    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-        <span class="n">data</span> <span class="o">=</span> <span class="n">read_emit</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">ortho</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">active</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">active</span> <span class="o">==</span> <span class="s2">"terrio"</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">kwargs</span><span class="p">:</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
+            <span class="kn">import</span><span class="w"> </span><span class="nn">tempfile</span>
 
-    <span class="n">ds_geo</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="s2">"wavelengths"</span><span class="p">,</span> <span class="s2">"latitude"</span><span class="p">,</span> <span class="s2">"longitude"</span><span class="p">)</span>
+            <span class="kn">from</span><span class="w"> </span><span class="nn">terrio</span><span class="w"> </span><span class="kn">import</span> <span class="n">hyperspectral</span> <span class="k">as</span> <span class="n">hs</span>
+
+            <span class="n">out_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">abspath</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">output</span><span class="p">))</span>
+            <span class="n">out_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">dirname</span><span class="p">(</span><span class="n">out_path</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">out_dir</span><span class="p">:</span>
+                <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">out_dir</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="n">cube</span> <span class="o">=</span> <span class="n">hs</span><span class="o">.</span><span class="n">open_hyperspectral</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">sensor</span><span class="o">=</span><span class="s2">"emit"</span><span class="p">,</span> <span class="n">ortho</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="n">wl_list</span> <span class="o">=</span> <span class="kc">None</span>
+            <span class="k">if</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">wl_list</span> <span class="o">=</span> <span class="p">(</span>
+                    <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">w</span><span class="p">)</span> <span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="n">wavelengths</span><span class="p">]</span>
+                    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">wavelengths</span><span class="p">,</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">))</span>
+                    <span class="k">else</span> <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">wavelengths</span><span class="p">)]</span>
+                <span class="p">)</span>
+            <span class="n">fd</span><span class="p">,</span> <span class="n">tmp_path</span> <span class="o">=</span> <span class="n">tempfile</span><span class="o">.</span><span class="n">mkstemp</span><span class="p">(</span><span class="nb">dir</span><span class="o">=</span><span class="n">out_dir</span> <span class="ow">or</span> <span class="s2">"."</span><span class="p">,</span> <span class="n">suffix</span><span class="o">=</span><span class="s2">".nc"</span><span class="p">)</span>
+            <span class="n">os</span><span class="o">.</span><span class="n">close</span><span class="p">(</span><span class="n">fd</span><span class="p">)</span>
+            <span class="n">os</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">tmp_path</span><span class="p">)</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">hs</span><span class="o">.</span><span class="n">to_netcdf</span><span class="p">(</span>
+                    <span class="n">cube</span><span class="p">,</span> <span class="n">tmp_path</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="n">wl_list</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span> <span class="ow">or</span> <span class="s2">"nearest"</span>
+                <span class="p">)</span>
+                <span class="n">os</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="n">tmp_path</span><span class="p">,</span> <span class="n">out_path</span><span class="p">)</span>
+            <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">tmp_path</span><span class="p">):</span>
+                    <span class="n">os</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">tmp_path</span><span class="p">)</span>
+                <span class="k">raise</span>
+            <span class="k">return</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">):</span>
+            <span class="n">wvl_dim</span> <span class="o">=</span> <span class="s2">"wavelengths"</span> <span class="k">if</span> <span class="s2">"wavelengths"</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">dims</span> <span class="k">else</span> <span class="s2">"wavelength"</span>
+            <span class="n">ds_geo</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="n">data</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="n">wvl_dim</span><span class="p">,</span> <span class="s2">"latitude"</span><span class="p">,</span> <span class="s2">"longitude"</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">wvl_dim</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">dims</span>
+                <span class="ow">and</span> <span class="s2">"latitude"</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">dims</span>
+                <span class="ow">and</span> <span class="s2">"longitude"</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">dims</span>
+                <span class="k">else</span> <span class="n">data</span>
+            <span class="p">)</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">ds_geo</span><span class="o">.</span><span class="n">to_netcdf</span><span class="p">(</span><span class="n">output</span><span class="p">)</span>
+                <span class="k">return</span>
+            <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ImportError</span><span class="p">(</span>
+                    <span class="s2">"Exporting an in-memory xarray.Dataset to NetCDF requires an "</span>
+                    <span class="s2">"xarray NetCDF backend (install 'HyperCoast[legacy]' for h5netcdf/netCDF4), "</span>
+                    <span class="s2">"or pass the EMIT file path directly to emit_to_netcdf() to use terrio."</span>
+                <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+            <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+                <span class="k">if</span> <span class="s2">"currently installed IO backends"</span> <span class="ow">in</span> <span class="nb">str</span><span class="p">(</span><span class="n">exc</span><span class="p">):</span>
+                    <span class="k">raise</span> <span class="ne">ImportError</span><span class="p">(</span>
+                        <span class="s2">"Exporting an in-memory xarray.Dataset to NetCDF requires an "</span>
+                        <span class="s2">"xarray NetCDF backend (install 'HyperCoast[legacy]' for h5netcdf/netCDF4), "</span>
+                        <span class="s2">"or pass the EMIT file path directly to emit_to_netcdf() to use terrio."</span>
+                    <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+                <span class="k">raise</span>
+
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
+        <span class="n">data</span> <span class="o">=</span> <span class="n">read_emit</span><span class="p">(</span>
+            <span class="n">data</span><span class="p">,</span> <span class="n">ortho</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="n">active</span>
+        <span class="p">)</span>
+
+    <span class="n">wvl_dim</span> <span class="o">=</span> <span class="s2">"wavelengths"</span> <span class="k">if</span> <span class="s2">"wavelengths"</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">dims</span> <span class="k">else</span> <span class="s2">"wavelength"</span>
+    <span class="k">if</span> <span class="n">wvl_dim</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">dims</span> <span class="ow">and</span> <span class="s2">"latitude"</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">dims</span> <span class="ow">and</span> <span class="s2">"longitude"</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">dims</span><span class="p">:</span>
+        <span class="n">ds_geo</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="n">wvl_dim</span><span class="p">,</span> <span class="s2">"latitude"</span><span class="p">,</span> <span class="s2">"longitude"</span><span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">ds_geo</span> <span class="o">=</span> <span class="n">data</span>
     <span class="n">ds_geo</span><span class="o">.</span><span class="n">to_netcdf</span><span class="p">(</span><span class="n">output</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 </code></pre></div>
         </details>
@@ -3780,7 +3999,7 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
 
 
 <h2 id="hypercoast.emit.emit_xarray" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">emit_xarray</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">ortho</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">qmask</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">unpacked_bmask</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">emit_xarray</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">ortho</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">qmask</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">unpacked_bmask</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.emit.emit_xarray" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -3836,6 +4055,13 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
         <td><p>The method to use for data selection. Defaults to "nearest".</p></td>
         <td><code>&#39;nearest&#39;</code></td>
       </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
+        <td><code>None</code></td>
+      </tr>
   </tbody>
 </table>
 <p><strong>Returns:</strong></p>
@@ -3856,12 +4082,13 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
         <details class="quote">
           <summary>Source code in <code>hypercoast/emit.py</code></summary>
           <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">emit_xarray</span><span class="p">(</span>
-    <span class="n">filepath</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">filepath</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">],</span>
     <span class="n">ortho</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">qmask</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">unpacked_bmask</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">wavelengths</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Union</span><span class="p">[</span><span class="nb">tuple</span><span class="p">,</span> <span class="nb">list</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">method</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"nearest"</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Streamlines opening an EMIT dataset as an xarray.Dataset.</span>
@@ -3873,46 +4100,90 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
 <span class="sd">        unpacked_bmask (numpy.ndarray, optional): A numpy array from the band_mask function that can be used to mask band-specific pixels that have been interpolated. Defaults to None.</span>
 <span class="sd">        wavelengths (array-like, optional): The specific wavelengths to select. If None, all wavelengths are selected. Defaults to None.</span>
 <span class="sd">        method (str, optional): The method to use for data selection. Defaults to "nearest".</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        xarray.Dataset: An xarray.Dataset constructed based on the parameters provided.</span>
 <span class="sd">    """</span>
-    <span class="c1"># Grab granule filename to check product</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">fsspec.implementations.http</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTTPFile</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">s3fs.core</span><span class="w"> </span><span class="kn">import</span> <span class="n">S3File</span>
+    <span class="n">active</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
 
-    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">S3File</span><span class="p">):</span>
-        <span class="n">granule_id</span> <span class="o">=</span> <span class="n">filepath</span><span class="o">.</span><span class="n">info</span><span class="p">()[</span><span class="s2">"name"</span><span class="p">]</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"/"</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"."</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
-    <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">HTTPFile</span><span class="p">):</span>
-        <span class="n">granule_id</span> <span class="o">=</span> <span class="n">filepath</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"/"</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"."</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
-    <span class="k">else</span><span class="p">:</span>
-        <span class="n">granule_id</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">splitext</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">basename</span><span class="p">(</span><span class="n">filepath</span><span class="p">))[</span><span class="mi">0</span><span class="p">]</span>
+    <span class="k">if</span> <span class="n">active</span> <span class="o">==</span> <span class="s2">"terrio"</span> <span class="ow">and</span> <span class="n">_can_use_terrio_emit_cube</span><span class="p">(</span>
+        <span class="n">filepath</span><span class="p">,</span> <span class="n">ortho</span><span class="o">=</span><span class="nb">bool</span><span class="p">(</span><span class="n">ortho</span><span class="p">),</span> <span class="n">qmask</span><span class="o">=</span><span class="n">qmask</span><span class="p">,</span> <span class="n">unpacked_bmask</span><span class="o">=</span><span class="n">unpacked_bmask</span>
+    <span class="p">):</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">terrio</span><span class="w"> </span><span class="kn">import</span> <span class="n">hyperspectral</span> <span class="k">as</span> <span class="n">hs</span>
 
-    <span class="c1"># Read in Data as Xarray Datasets</span>
-    <span class="n">engine</span><span class="p">,</span> <span class="n">wvl_group</span> <span class="o">=</span> <span class="s2">"h5netcdf"</span><span class="p">,</span> <span class="kc">None</span>
+        <span class="n">cube</span> <span class="o">=</span> <span class="n">hs</span><span class="o">.</span><span class="n">open_hyperspectral</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">sensor</span><span class="o">=</span><span class="s2">"emit"</span><span class="p">,</span> <span class="n">ortho</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">select_post</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">wavelengths</span><span class="p">,</span> <span class="nb">slice</span><span class="p">):</span>
+                <span class="n">select_post</span> <span class="o">=</span> <span class="n">wavelengths</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">wl_list</span> <span class="o">=</span> <span class="p">(</span>
+                    <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">w</span><span class="p">)</span> <span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="n">wavelengths</span><span class="p">]</span>
+                    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">wavelengths</span><span class="p">,</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">))</span>
+                    <span class="k">else</span> <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">wavelengths</span><span class="p">)]</span>
+                <span class="p">)</span>
+                <span class="n">cube</span> <span class="o">=</span> <span class="n">cube</span><span class="o">.</span><span class="n">select_wavelengths</span><span class="p">(</span><span class="n">wl_list</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span> <span class="ow">or</span> <span class="s2">"nearest"</span><span class="p">)</span>
+        <span class="n">out_xr</span> <span class="o">=</span> <span class="n">cube_to_xarray</span><span class="p">(</span><span class="n">cube</span><span class="p">,</span> <span class="n">dims</span><span class="o">=</span><span class="s2">"yxw"</span><span class="p">,</span> <span class="n">lazy</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">include_elevation</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">select_post</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">out_xr</span> <span class="o">=</span> <span class="n">out_xr</span><span class="o">.</span><span class="n">sel</span><span class="p">(</span><span class="n">wavelength</span><span class="o">=</span><span class="n">select_post</span><span class="p">)</span>
+        <span class="k">if</span> <span class="s2">"wavelength"</span> <span class="ow">in</span> <span class="n">out_xr</span><span class="o">.</span><span class="n">coords</span><span class="p">:</span>
+            <span class="n">out_xr</span><span class="p">[</span><span class="s2">"wavelength"</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"units"</span><span class="p">,</span> <span class="s2">"nm"</span><span class="p">)</span>
+        <span class="n">out_xr</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"granule_id"</span><span class="p">,</span> <span class="n">_emit_granule_id</span><span class="p">(</span><span class="n">filepath</span><span class="p">))</span>
+        <span class="n">out_xr</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"Orthorectified"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"True"</span>
+        <span class="k">if</span> <span class="s2">"geotransform"</span> <span class="ow">in</span> <span class="n">out_xr</span><span class="o">.</span><span class="n">attrs</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span>
+            <span class="n">out_xr</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"geotransform"</span><span class="p">],</span> <span class="nb">list</span>
+        <span class="p">):</span>
+            <span class="n">out_xr</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"geotransform"</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span>
+                <span class="n">out_xr</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"geotransform"</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span>
+            <span class="p">)</span>
+        <span class="k">return</span> <span class="n">out_xr</span>
 
-    <span class="n">ds</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
-    <span class="n">loc</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">engine</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"location"</span><span class="p">)</span>
+    <span class="n">granule_id</span> <span class="o">=</span> <span class="n">_emit_granule_id</span><span class="p">(</span><span class="n">filepath</span><span class="p">)</span>
 
     <span class="c1"># Check if mineral dataset and read in groups (only ds/loc for minunc)</span>
-
+    <span class="n">wvl_group</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="k">if</span> <span class="s2">"L2B_MIN_"</span> <span class="ow">in</span> <span class="n">granule_id</span><span class="p">:</span>
         <span class="n">wvl_group</span> <span class="o">=</span> <span class="s2">"mineral_metadata"</span>
     <span class="k">elif</span> <span class="s2">"L2B_MINUNC"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">granule_id</span><span class="p">:</span>
         <span class="n">wvl_group</span> <span class="o">=</span> <span class="s2">"sensor_band_parameters"</span>
 
-    <span class="n">wvl</span> <span class="o">=</span> <span class="kc">None</span>
-
-    <span class="k">if</span> <span class="n">wvl_group</span><span class="p">:</span>
-        <span class="n">wvl</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">engine</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="n">wvl_group</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">active</span> <span class="o">==</span> <span class="s2">"terrio"</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
+        <span class="n">ds</span> <span class="o">=</span> <span class="n">open_multidim_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">)</span>
+        <span class="n">loc</span> <span class="o">=</span> <span class="n">open_multidim_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"location"</span><span class="p">)</span>
+        <span class="n">wvl</span> <span class="o">=</span> <span class="n">open_multidim_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="n">wvl_group</span><span class="p">)</span> <span class="k">if</span> <span class="n">wvl_group</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="n">ds</span><span class="p">,</span> <span class="n">loc</span><span class="p">,</span> <span class="n">wvl</span> <span class="o">=</span> <span class="n">_normalize_multidim_emit_groups</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="n">loc</span><span class="p">,</span> <span class="n">wvl</span><span class="p">)</span>
+        <span class="n">downtrack_coord</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">ds</span><span class="o">.</span><span class="n">downtrack</span><span class="o">.</span><span class="n">data</span>
+            <span class="k">if</span> <span class="s2">"downtrack"</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">coords</span>
+            <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">sizes</span><span class="p">[</span><span class="s2">"downtrack"</span><span class="p">])</span>
+        <span class="p">)</span>
+        <span class="n">crosstrack_coord</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">ds</span><span class="o">.</span><span class="n">crosstrack</span><span class="o">.</span><span class="n">data</span>
+            <span class="k">if</span> <span class="s2">"crosstrack"</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">coords</span>
+            <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">sizes</span><span class="p">[</span><span class="s2">"crosstrack"</span><span class="p">])</span>
+        <span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="c1"># Legacy h5netcdf path</span>
+        <span class="n">engine</span> <span class="o">=</span> <span class="s2">"h5netcdf"</span>
+        <span class="n">ds</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
+        <span class="n">loc</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">engine</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"location"</span><span class="p">)</span>
+        <span class="n">wvl</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="n">engine</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="n">wvl_group</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">wvl_group</span>
+            <span class="k">else</span> <span class="kc">None</span>
+        <span class="p">)</span>
+        <span class="n">downtrack_coord</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">downtrack</span><span class="o">.</span><span class="n">data</span>
+        <span class="n">crosstrack_coord</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">crosstrack</span><span class="o">.</span><span class="n">data</span>
 
     <span class="c1"># Building Flat Dataset from Components</span>
     <span class="n">data_vars</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">ds</span><span class="o">.</span><span class="n">variables</span><span class="p">}</span>
 
     <span class="c1"># Format xarray coordinates based upon emit product (no wvl for mineral uncertainty)</span>
     <span class="n">coords</span> <span class="o">=</span> <span class="p">{</span>
-        <span class="s2">"downtrack"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"downtrack"</span><span class="p">],</span> <span class="n">ds</span><span class="o">.</span><span class="n">downtrack</span><span class="o">.</span><span class="n">data</span><span class="p">),</span>
-        <span class="s2">"crosstrack"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"crosstrack"</span><span class="p">],</span> <span class="n">ds</span><span class="o">.</span><span class="n">crosstrack</span><span class="o">.</span><span class="n">data</span><span class="p">),</span>
+        <span class="s2">"downtrack"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"downtrack"</span><span class="p">],</span> <span class="n">downtrack_coord</span><span class="p">),</span>
+        <span class="s2">"crosstrack"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"crosstrack"</span><span class="p">],</span> <span class="n">crosstrack_coord</span><span class="p">),</span>
         <span class="o">**</span><span class="n">loc</span><span class="o">.</span><span class="n">variables</span><span class="p">,</span>
     <span class="p">}</span>
 
@@ -3925,14 +4196,17 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
         <span class="s2">"L2A_RFLUNCERT_"</span><span class="p">:</span> <span class="s2">"wavelengths"</span><span class="p">,</span>
     <span class="p">}</span>
 
-    <span class="c1"># if band := product_band_map.get(next((k for k in product_band_map.keys() if k in granule_id), 'unknown'), None):</span>
-    <span class="c1"># coords['bands'] = wvl[band].data</span>
-
-    <span class="k">if</span> <span class="n">wvl</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">wvl</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">coords</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">coords</span><span class="p">,</span> <span class="o">**</span><span class="n">wvl</span><span class="o">.</span><span class="n">variables</span><span class="p">}</span>
 
     <span class="n">out_xr</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">(</span><span class="n">data_vars</span><span class="o">=</span><span class="n">data_vars</span><span class="p">,</span> <span class="n">coords</span><span class="o">=</span><span class="n">coords</span><span class="p">,</span> <span class="n">attrs</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">attrs</span><span class="p">)</span>
     <span class="n">out_xr</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"granule_id"</span><span class="p">]</span> <span class="o">=</span> <span class="n">granule_id</span>
+    <span class="k">if</span> <span class="s2">"geotransform"</span> <span class="ow">in</span> <span class="n">out_xr</span><span class="o">.</span><span class="n">attrs</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span>
+        <span class="n">out_xr</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"geotransform"</span><span class="p">],</span> <span class="nb">list</span>
+    <span class="p">):</span>
+        <span class="n">out_xr</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"geotransform"</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span>
+            <span class="n">out_xr</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"geotransform"</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span>
+        <span class="p">)</span>
 
     <span class="k">if</span> <span class="n">band</span> <span class="o">:=</span> <span class="n">product_band_map</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
         <span class="nb">next</span><span class="p">((</span><span class="n">k</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">product_band_map</span><span class="o">.</span><span class="n">keys</span><span class="p">()</span> <span class="k">if</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">granule_id</span><span class="p">),</span> <span class="s2">"unknown"</span><span class="p">),</span> <span class="kc">None</span>
@@ -3940,25 +4214,33 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
         <span class="k">if</span> <span class="s2">"minerals"</span> <span class="ow">in</span> <span class="nb">list</span><span class="p">(</span><span class="n">out_xr</span><span class="o">.</span><span class="n">dims</span><span class="p">):</span>
             <span class="n">out_xr</span> <span class="o">=</span> <span class="n">out_xr</span><span class="o">.</span><span class="n">swap_dims</span><span class="p">({</span><span class="s2">"minerals"</span><span class="p">:</span> <span class="n">band</span><span class="p">})</span>
             <span class="n">out_xr</span> <span class="o">=</span> <span class="n">out_xr</span><span class="o">.</span><span class="n">rename</span><span class="p">({</span><span class="n">band</span><span class="p">:</span> <span class="s2">"mineral_name"</span><span class="p">})</span>
-        <span class="k">else</span><span class="p">:</span>
+        <span class="k">elif</span> <span class="s2">"bands"</span> <span class="ow">in</span> <span class="nb">list</span><span class="p">(</span><span class="n">out_xr</span><span class="o">.</span><span class="n">dims</span><span class="p">)</span> <span class="ow">and</span> <span class="n">band</span> <span class="ow">in</span> <span class="n">out_xr</span><span class="o">.</span><span class="n">coords</span><span class="p">:</span>
             <span class="n">out_xr</span> <span class="o">=</span> <span class="n">out_xr</span><span class="o">.</span><span class="n">swap_dims</span><span class="p">({</span><span class="s2">"bands"</span><span class="p">:</span> <span class="n">band</span><span class="p">})</span>
 
     <span class="c1"># Apply Quality and Band Masks, set fill values to NaN</span>
     <span class="k">for</span> <span class="n">var</span> <span class="ow">in</span> <span class="nb">list</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">data_vars</span><span class="p">):</span>
+        <span class="n">raw</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">out_xr</span><span class="p">[</span><span class="n">var</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">issubdtype</span><span class="p">(</span><span class="n">raw</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">floating</span><span class="p">):</span>
+            <span class="n">arr</span> <span class="o">=</span> <span class="n">raw</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">arr</span> <span class="o">=</span> <span class="n">raw</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">qmask</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">out_xr</span><span class="p">[</span><span class="n">var</span><span class="p">]</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="n">qmask</span> <span class="o">==</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span>
+            <span class="n">arr</span><span class="p">[</span><span class="n">qmask</span> <span class="o">==</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span>
         <span class="k">if</span> <span class="n">unpacked_bmask</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">out_xr</span><span class="p">[</span><span class="n">var</span><span class="p">]</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="n">unpacked_bmask</span> <span class="o">==</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span>
-        <span class="n">out_xr</span><span class="p">[</span><span class="n">var</span><span class="p">]</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="n">out_xr</span><span class="p">[</span><span class="n">var</span><span class="p">]</span><span class="o">.</span><span class="n">data</span> <span class="o">==</span> <span class="o">-</span><span class="mi">9999</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span>
+            <span class="n">arr</span><span class="p">[</span><span class="n">unpacked_bmask</span> <span class="o">==</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span>
+        <span class="n">arr</span><span class="p">[</span><span class="n">arr</span> <span class="o">==</span> <span class="o">-</span><span class="mi">9999</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span>
+        <span class="n">out_xr</span><span class="p">[</span><span class="n">var</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">out_xr</span><span class="p">[</span><span class="n">var</span><span class="p">]</span><span class="o">.</span><span class="n">dims</span><span class="p">,</span> <span class="n">arr</span><span class="p">,</span> <span class="n">out_xr</span><span class="p">[</span><span class="n">var</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="p">)</span>
 
     <span class="k">if</span> <span class="n">ortho</span> <span class="ow">is</span> <span class="kc">True</span><span class="p">:</span>
         <span class="n">out_xr</span> <span class="o">=</span> <span class="n">ortho_xr</span><span class="p">(</span><span class="n">out_xr</span><span class="p">)</span>
         <span class="n">out_xr</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"Orthorectified"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"True"</span>
 
-    <span class="k">if</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="s2">"wavelengths"</span> <span class="ow">in</span> <span class="n">out_xr</span><span class="o">.</span><span class="n">coords</span><span class="p">:</span>
         <span class="n">out_xr</span> <span class="o">=</span> <span class="n">out_xr</span><span class="o">.</span><span class="n">sel</span><span class="p">(</span><span class="n">wavelengths</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">)</span>
 
-    <span class="n">out_xr</span> <span class="o">=</span> <span class="n">out_xr</span><span class="o">.</span><span class="n">rename</span><span class="p">({</span><span class="s2">"wavelengths"</span><span class="p">:</span> <span class="s2">"wavelength"</span><span class="p">})</span>
+    <span class="k">if</span> <span class="s2">"wavelengths"</span> <span class="ow">in</span> <span class="n">out_xr</span><span class="o">.</span><span class="n">dims</span> <span class="ow">or</span> <span class="s2">"wavelengths"</span> <span class="ow">in</span> <span class="n">out_xr</span><span class="o">.</span><span class="n">coords</span><span class="p">:</span>
+        <span class="n">out_xr</span> <span class="o">=</span> <span class="n">out_xr</span><span class="o">.</span><span class="n">rename</span><span class="p">({</span><span class="s2">"wavelengths"</span><span class="p">:</span> <span class="s2">"wavelength"</span><span class="p">})</span>
+        <span class="n">out_xr</span><span class="p">[</span><span class="s2">"wavelength"</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"units"</span><span class="p">,</span> <span class="s2">"nm"</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">out_xr</span>
 </code></pre></div>
         </details>
@@ -4135,7 +4417,7 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
 
 
 <h2 id="hypercoast.emit.merge_emit" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">merge_emit</span><span class="p">(</span><span class="n">datasets</span><span class="p">,</span> <span class="n">gdf</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">merge_emit</span><span class="p">(</span><span class="n">datasets</span><span class="p">,</span> <span class="n">gdf</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.emit.merge_emit" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -4166,6 +4448,13 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
         <td><code>gpd.GeoDataFrame</code></td>
         <td><p>A GeoDataFrame containing the geometry to be used for merging.</p></td>
         <td><em>required</em></td>
+      </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
+        <td><code>None</code></td>
       </tr>
   </tbody>
 </table>
@@ -4201,13 +4490,19 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
 </table>
         <details class="quote">
           <summary>Source code in <code>hypercoast/emit.py</code></summary>
-          <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">merge_emit</span><span class="p">(</span><span class="n">datasets</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">gdf</span><span class="p">:</span> <span class="n">gpd</span><span class="o">.</span><span class="n">GeoDataFrame</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">:</span>
+          <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">merge_emit</span><span class="p">(</span>
+    <span class="n">datasets</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span>
+    <span class="n">gdf</span><span class="p">:</span> <span class="n">gpd</span><span class="o">.</span><span class="n">GeoDataFrame</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Merges xarray datasets formatted using emit_xarray. Note: GDF may only work with a single geometry.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        datasets (dict): A dictionary of xarray datasets formatted using emit_xarray.</span>
 <span class="sd">        gdf (gpd.GeoDataFrame): A GeoDataFrame containing the geometry to be used for merging.</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        xarray.Dataset: A merged xarray dataset.</span>
@@ -4215,13 +4510,16 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
 <span class="sd">    Raises:</span>
 <span class="sd">        Exception: If there are inconsistencies in the 1D variables across datasets.</span>
 <span class="sd">    """</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">rioxarray.merge</span><span class="w"> </span><span class="kn">import</span> <span class="n">merge_arrays</span>
+    <span class="n">active</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">active</span> <span class="o">==</span> <span class="s2">"terrio"</span><span class="p">:</span>
+        <span class="n">ensure_terrio_xarray</span><span class="p">()</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">terrio.xarray</span><span class="w"> </span><span class="kn">import</span> <span class="n">merge_arrays</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">rioxarray.merge</span><span class="w"> </span><span class="kn">import</span> <span class="n">merge_arrays</span>
 
     <span class="n">nested_data_arrays</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="c1"># loop over datasets</span>
     <span class="k">for</span> <span class="n">dataset</span> <span class="ow">in</span> <span class="n">datasets</span><span class="p">:</span>
-        <span class="c1"># create dictionary of arrays for each dataset</span>
-
         <span class="c1"># create dictionary of 1D variables, which should be consistent across datasets</span>
         <span class="n">one_d_arrays</span> <span class="o">=</span> <span class="p">{}</span>
 
@@ -4238,11 +4536,9 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
                     <span class="k">if</span> <span class="n">item</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">"latitude"</span><span class="p">,</span> <span class="s2">"longitude"</span><span class="p">,</span> <span class="s2">"spatial_ref"</span><span class="p">]</span>
                     <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">datasets</span><span class="p">[</span><span class="n">dataset</span><span class="p">][</span><span class="n">item</span><span class="p">]</span><span class="o">.</span><span class="n">dims</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span>
                 <span class="p">]</span>
-                <span class="c1"># print(one_dim)</span>
                 <span class="k">for</span> <span class="n">od</span> <span class="ow">in</span> <span class="n">one_dim</span><span class="p">:</span>
                     <span class="n">one_d_arrays</span><span class="p">[</span><span class="n">od</span><span class="p">]</span> <span class="o">=</span> <span class="n">datasets</span><span class="p">[</span><span class="n">dataset</span><span class="p">]</span><span class="o">.</span><span class="n">coords</span><span class="p">[</span><span class="n">od</span><span class="p">]</span><span class="o">.</span><span class="n">data</span>
 
-                <span class="c1"># Update format for merging - This could probably be improved</span>
             <span class="n">da</span> <span class="o">=</span> <span class="n">datasets</span><span class="p">[</span><span class="n">dataset</span><span class="p">][</span><span class="n">var</span><span class="p">]</span><span class="o">.</span><span class="n">reset_coords</span><span class="p">(</span><span class="s2">"elev"</span><span class="p">,</span> <span class="n">drop</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
             <span class="n">da</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">rename</span><span class="p">({</span><span class="s2">"latitude"</span><span class="p">:</span> <span class="s2">"y"</span><span class="p">,</span> <span class="s2">"longitude"</span><span class="p">:</span> <span class="s2">"x"</span><span class="p">})</span>
             <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">da</span><span class="o">.</span><span class="n">dims</span><span class="p">)</span> <span class="o">==</span> <span class="mi">3</span><span class="p">:</span>
@@ -4251,13 +4547,21 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
                 <span class="n">da</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">drop_vars</span><span class="p">(</span><span class="s2">"elev"</span><span class="p">)</span>
                 <span class="n">da</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">to_array</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="n">var</span><span class="p">)</span><span class="o">.</span><span class="n">squeeze</span><span class="p">(</span><span class="s2">"variable"</span><span class="p">,</span> <span class="n">drop</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
                 <span class="n">da</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="n">da</span><span class="o">.</span><span class="n">dims</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">da</span><span class="o">.</span><span class="n">dims</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">da</span><span class="o">.</span><span class="n">dims</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
-                <span class="c1"># print(da.dims)</span>
             <span class="k">if</span> <span class="n">var</span> <span class="o">==</span> <span class="s2">"elev"</span><span class="p">:</span>
                 <span class="n">da</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">to_array</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="n">var</span><span class="p">)</span><span class="o">.</span><span class="n">squeeze</span><span class="p">(</span><span class="s2">"variable"</span><span class="p">,</span> <span class="n">drop</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">active</span> <span class="o">==</span> <span class="s2">"terrio"</span><span class="p">:</span>
+                <span class="n">da</span><span class="o">.</span><span class="n">terrio</span><span class="o">.</span><span class="n">set_spatial_dims</span><span class="p">(</span><span class="n">x_dim</span><span class="o">=</span><span class="s2">"x"</span><span class="p">,</span> <span class="n">y_dim</span><span class="o">=</span><span class="s2">"y"</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">da</span><span class="o">.</span><span class="n">terrio</span><span class="o">.</span><span class="n">crs</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">src_crs</span> <span class="o">=</span> <span class="p">(</span>
+                        <span class="n">datasets</span><span class="p">[</span><span class="n">dataset</span><span class="p">]</span><span class="o">.</span><span class="n">terrio</span><span class="o">.</span><span class="n">crs</span>
+                        <span class="ow">or</span> <span class="n">datasets</span><span class="p">[</span><span class="n">dataset</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"crs"</span><span class="p">)</span>
+                        <span class="ow">or</span> <span class="n">datasets</span><span class="p">[</span><span class="n">dataset</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"spatial_ref"</span><span class="p">)</span>
+                        <span class="ow">or</span> <span class="s2">"EPSG:4326"</span>
+                    <span class="p">)</span>
+                    <span class="n">da</span><span class="o">.</span><span class="n">terrio</span><span class="o">.</span><span class="n">write_crs</span><span class="p">(</span><span class="n">src_crs</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
             <span class="n">data_arrays</span><span class="p">[</span><span class="n">var</span><span class="p">]</span> <span class="o">=</span> <span class="n">da</span>
             <span class="n">nested_data_arrays</span><span class="p">[</span><span class="n">dataset</span><span class="p">]</span> <span class="o">=</span> <span class="n">data_arrays</span>
 
-            <span class="c1"># Transpose the nested arrays dict. This is horrible to read, but works to pair up variables (ie mask) from the different granules</span>
     <span class="n">transposed_dict</span> <span class="o">=</span> <span class="p">{</span>
         <span class="n">inner_key</span><span class="p">:</span> <span class="p">{</span>
             <span class="n">outer_key</span><span class="p">:</span> <span class="n">inner_dict</span><span class="p">[</span><span class="n">inner_key</span><span class="p">]</span>
@@ -4266,22 +4570,21 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
         <span class="k">for</span> <span class="n">inner_key</span> <span class="ow">in</span> <span class="n">nested_data_arrays</span><span class="p">[</span><span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">nested_data_arrays</span><span class="p">))]</span>
     <span class="p">}</span>
 
-    <span class="c1"># remove some unused data</span>
     <span class="k">del</span> <span class="n">nested_data_arrays</span><span class="p">,</span> <span class="n">data_arrays</span><span class="p">,</span> <span class="n">da</span>
 
-    <span class="c1"># Merge the arrays using rioxarray.merge_arrays()</span>
+    <span class="n">bounds</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">gdf</span><span class="o">.</span><span class="n">union_all</span><span class="p">()</span><span class="o">.</span><span class="n">bounds</span> <span class="k">if</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">gdf</span><span class="p">,</span> <span class="s2">"union_all"</span><span class="p">)</span> <span class="k">else</span> <span class="n">gdf</span><span class="o">.</span><span class="n">unary_union</span><span class="o">.</span><span class="n">bounds</span>
+    <span class="p">)</span>
+
     <span class="n">merged</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="k">for</span> <span class="n">_var</span> <span class="ow">in</span> <span class="n">transposed_dict</span><span class="p">:</span>
         <span class="n">merged</span><span class="p">[</span><span class="n">_var</span><span class="p">]</span> <span class="o">=</span> <span class="n">merge_arrays</span><span class="p">(</span>
             <span class="nb">list</span><span class="p">(</span><span class="n">transposed_dict</span><span class="p">[</span><span class="n">_var</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">()),</span>
-            <span class="n">bounds</span><span class="o">=</span><span class="n">gdf</span><span class="o">.</span><span class="n">unary_union</span><span class="o">.</span><span class="n">bounds</span><span class="p">,</span>
+            <span class="n">bounds</span><span class="o">=</span><span class="n">bounds</span><span class="p">,</span>
             <span class="n">nodata</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span>
         <span class="p">)</span>
 
-    <span class="c1"># Create a new xarray dataset from the merged arrays</span>
-    <span class="c1"># Create Merged Dataset</span>
     <span class="n">merged_ds</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">(</span><span class="n">data_vars</span><span class="o">=</span><span class="n">merged</span><span class="p">,</span> <span class="n">coords</span><span class="o">=</span><span class="n">one_d_arrays</span><span class="p">)</span>
-    <span class="c1"># Rename x and y to longitude and latitude</span>
     <span class="n">merged_ds</span> <span class="o">=</span> <span class="n">merged_ds</span><span class="o">.</span><span class="n">rename</span><span class="p">({</span><span class="s2">"y"</span><span class="p">:</span> <span class="s2">"latitude"</span><span class="p">,</span> <span class="s2">"x"</span><span class="p">:</span> <span class="s2">"longitude"</span><span class="p">})</span>
     <span class="k">del</span> <span class="n">transposed_dict</span><span class="p">,</span> <span class="n">merged</span>
     <span class="k">return</span> <span class="n">merged_ds</span>
@@ -4413,7 +4716,9 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
     <span class="n">ortho_data</span><span class="p">[</span><span class="n">ortho_data</span> <span class="o">==</span> <span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="mi">0</span>
     <span class="c1"># Place in xarray.datarray</span>
     <span class="n">da</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">DataArray</span><span class="p">(</span><span class="n">ortho_data</span><span class="p">,</span> <span class="n">dims</span><span class="o">=</span><span class="p">[</span><span class="s2">"band"</span><span class="p">,</span> <span class="s2">"y"</span><span class="p">,</span> <span class="s2">"x"</span><span class="p">],</span> <span class="n">coords</span><span class="o">=</span><span class="n">coords</span><span class="p">)</span>
-    <span class="n">da</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">write_crs</span><span class="p">(</span><span class="n">spatial_ref</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">attach_spatial_metadata</span><span class="p">(</span>
+        <span class="n">da</span><span class="p">,</span> <span class="n">crs</span><span class="o">=</span><span class="n">spatial_ref</span><span class="p">,</span> <span class="n">x_dim</span><span class="o">=</span><span class="s2">"x"</span><span class="p">,</span> <span class="n">y_dim</span><span class="o">=</span><span class="s2">"y"</span><span class="p">,</span> <span class="n">set_crs_attr</span><span class="o">=</span><span class="kc">False</span>
+    <span class="p">)</span>
     <span class="k">return</span> <span class="n">da</span>
 </code></pre></div>
         </details>
@@ -4574,7 +4879,14 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
     <span class="n">out_xr</span><span class="o">.</span><span class="n">coords</span><span class="p">[</span><span class="s2">"elev"</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span> <span class="o">=</span> <span class="n">ds</span><span class="p">[</span><span class="s2">"elev"</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span>
 
     <span class="c1"># Add Spatial Reference in recognizable format</span>
-    <span class="n">out_xr</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">write_crs</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">spatial_ref</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">attach_spatial_metadata</span><span class="p">(</span>
+        <span class="n">out_xr</span><span class="p">,</span>
+        <span class="n">crs</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">spatial_ref</span><span class="p">,</span>
+        <span class="n">geo_transform</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"geotransform"</span><span class="p">),</span>
+        <span class="n">x_dim</span><span class="o">=</span><span class="s2">"longitude"</span><span class="p">,</span>
+        <span class="n">y_dim</span><span class="o">=</span><span class="s2">"latitude"</span><span class="p">,</span>
+        <span class="n">set_crs_attr</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="p">)</span>
 
     <span class="k">return</span> <span class="n">out_xr</span>
 </code></pre></div>
@@ -4829,7 +5141,7 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
 
 
 <h2 id="hypercoast.emit.quality_mask" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">quality_mask</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">quality_bands</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">quality_mask</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">quality_bands</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.emit.quality_mask" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -4860,6 +5172,13 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
         <td><code>list</code></td>
         <td><p>A list of bands (quality flags only) from the mask file that should be used in creation of mask.</p></td>
         <td><em>required</em></td>
+      </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
+        <td><code>None</code></td>
       </tr>
   </tbody>
 </table>
@@ -4895,13 +5214,19 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
 </table>
         <details class="quote">
           <summary>Source code in <code>hypercoast/emit.py</code></summary>
-          <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">quality_mask</span><span class="p">(</span><span class="n">filepath</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">quality_bands</span><span class="p">:</span> <span class="nb">list</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
+          <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">quality_mask</span><span class="p">(</span>
+    <span class="n">filepath</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">],</span>
+    <span class="n">quality_bands</span><span class="p">:</span> <span class="nb">list</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Builds a single layer mask to apply based on the bands selected from an EMIT L2A Mask file.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        filepath (str): An EMIT L2A Mask netCDF file.</span>
 <span class="sd">        quality_bands (list): A list of bands (quality flags only) from the mask file that should be used in creation of mask.</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        numpy.ndarray: A numpy array that can be used with the emit_xarray function to apply a quality mask.</span>
@@ -4909,22 +5234,35 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
 <span class="sd">    Raises:</span>
 <span class="sd">        AttributeError: If the selected flags include a data band (5 or 6) not just flag bands.</span>
 <span class="sd">    """</span>
-    <span class="c1"># Open Dataset</span>
-    <span class="n">mask_ds</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="s2">"h5netcdf"</span><span class="p">)</span>
-    <span class="c1"># Open Sensor band Group</span>
-    <span class="n">mask_parameters_ds</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span>
-        <span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="s2">"h5netcdf"</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"sensor_band_parameters"</span>
-    <span class="p">)</span>
-    <span class="c1"># Print Flags used</span>
-    <span class="n">flags_used</span> <span class="o">=</span> <span class="n">mask_parameters_ds</span><span class="p">[</span><span class="s2">"mask_bands"</span><span class="p">]</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="n">quality_bands</span><span class="p">]</span>
-    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Flags used: </span><span class="si">{</span><span class="n">flags_used</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-    <span class="c1"># Check for data bands and build mask</span>
+    <span class="c1"># Check for data bands first</span>
     <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">x</span> <span class="ow">in</span> <span class="n">quality_bands</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="p">[</span><span class="mi">5</span><span class="p">,</span> <span class="mi">6</span><span class="p">]):</span>
         <span class="n">err_str</span> <span class="o">=</span> <span class="s2">"Selected flags include a data band (5 or 6) not just flag bands"</span>
         <span class="k">raise</span> <span class="ne">AttributeError</span><span class="p">(</span><span class="n">err_str</span><span class="p">)</span>
-    <span class="k">else</span><span class="p">:</span>
-        <span class="n">qmask</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">mask_ds</span><span class="p">[</span><span class="s2">"mask"</span><span class="p">][:,</span> <span class="p">:,</span> <span class="n">quality_bands</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">,</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
-        <span class="n">qmask</span><span class="p">[</span><span class="n">qmask</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="mi">1</span>
+
+    <span class="n">active</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">active</span> <span class="o">==</span> <span class="s2">"terrio"</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">terrio</span><span class="w"> </span><span class="kn">import</span> <span class="n">hyperspectral</span> <span class="k">as</span> <span class="n">hs</span>
+
+        <span class="n">mask_ds</span> <span class="o">=</span> <span class="n">open_multidim_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">)</span>
+        <span class="n">mask_parameters_ds</span> <span class="o">=</span> <span class="n">open_multidim_dataset</span><span class="p">(</span>
+            <span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"sensor_band_parameters"</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="s2">"mask_bands"</span> <span class="ow">in</span> <span class="n">mask_parameters_ds</span><span class="p">:</span>
+            <span class="n">flags_used</span> <span class="o">=</span> <span class="n">mask_parameters_ds</span><span class="p">[</span><span class="s2">"mask_bands"</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">[</span><span class="n">quality_bands</span><span class="p">]</span>
+            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Flags used: </span><span class="si">{</span><span class="n">flags_used</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="n">mask_arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">mask_ds</span><span class="p">[</span><span class="s2">"mask"</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+        <span class="n">qmask</span> <span class="o">=</span> <span class="n">hs</span><span class="o">.</span><span class="n">build_emit_quality_mask</span><span class="p">(</span><span class="n">mask_arr</span><span class="p">,</span> <span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">b</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">quality_bands</span><span class="p">])</span>
+        <span class="k">return</span> <span class="n">qmask</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+
+    <span class="c1"># Legacy h5netcdf path</span>
+    <span class="n">mask_ds</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="s2">"h5netcdf"</span><span class="p">)</span>
+    <span class="n">mask_parameters_ds</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span>
+        <span class="n">filepath</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="s2">"h5netcdf"</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"sensor_band_parameters"</span>
+    <span class="p">)</span>
+    <span class="n">flags_used</span> <span class="o">=</span> <span class="n">mask_parameters_ds</span><span class="p">[</span><span class="s2">"mask_bands"</span><span class="p">]</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="n">quality_bands</span><span class="p">]</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Flags used: </span><span class="si">{</span><span class="n">flags_used</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="n">qmask</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">mask_ds</span><span class="p">[</span><span class="s2">"mask"</span><span class="p">][:,</span> <span class="p">:,</span> <span class="n">quality_bands</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">,</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
+    <span class="n">qmask</span><span class="p">[</span><span class="n">qmask</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="mi">1</span>
     <span class="k">return</span> <span class="n">qmask</span>
 </code></pre></div>
         </details>
@@ -4939,7 +5277,7 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.</
 
 
 <h2 id="hypercoast.emit.raw_spatial_crop" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">raw_spatial_crop</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="n">shape</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">raw_spatial_crop</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="n">shape</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.emit.raw_spatial_crop" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -4972,6 +5310,13 @@ used to orthorectify the data at a later point in a workflow.</p>
         <td><p>A polygon opened with geopandas.</p></td>
         <td><em>required</em></td>
       </tr>
+      <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
+        <td><code>None</code></td>
+      </tr>
   </tbody>
 </table>
 <p><strong>Returns:</strong></p>
@@ -4991,7 +5336,11 @@ used to orthorectify the data at a later point in a workflow.</p>
 </table>
         <details class="quote">
           <summary>Source code in <code>hypercoast/emit.py</code></summary>
-          <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">raw_spatial_crop</span><span class="p">(</span><span class="n">ds</span><span class="p">:</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">,</span> <span class="n">shape</span><span class="p">:</span> <span class="n">gpd</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">:</span>
+          <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">raw_spatial_crop</span><span class="p">(</span>
+    <span class="n">ds</span><span class="p">:</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">,</span>
+    <span class="n">shape</span><span class="p">:</span> <span class="n">gpd</span><span class="o">.</span><span class="n">GeoDataFrame</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Use a polygon to clip the file GLT, then a bounding box to crop the spatially raw data. Regions clipped in the GLT are set to 0 so a mask will be applied when</span>
 <span class="sd">    used to orthorectify the data at a later point in a workflow.</span>
@@ -4999,27 +5348,42 @@ used to orthorectify the data at a later point in a workflow.</p>
 <span class="sd">    Args:</span>
 <span class="sd">        ds (xarray.Dataset): Raw spatial EMIT data (non-orthorectified) opened with the `emit_xarray` function.</span>
 <span class="sd">        shape (geopandas.GeoDataFrame): A polygon opened with geopandas.</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        xarray.Dataset: A clipped GLT and raw spatial data clipped to a bounding box.</span>
 <span class="sd">    """</span>
+    <span class="n">active</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
     <span class="c1"># Reformat the GLT</span>
     <span class="n">lon</span><span class="p">,</span> <span class="n">lat</span> <span class="o">=</span> <span class="n">coord_vects</span><span class="p">(</span><span class="n">ds</span><span class="p">)</span>
+    <span class="n">ortho_y_vals</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">ds</span><span class="o">.</span><span class="n">ortho_y</span><span class="o">.</span><span class="n">data</span> <span class="k">if</span> <span class="s2">"ortho_y"</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">coords</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">glt_x</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
+    <span class="p">)</span>
+    <span class="n">ortho_x_vals</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">ds</span><span class="o">.</span><span class="n">ortho_x</span><span class="o">.</span><span class="n">data</span> <span class="k">if</span> <span class="s2">"ortho_x"</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">coords</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">glt_x</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
+    <span class="p">)</span>
     <span class="n">data_vars</span> <span class="o">=</span> <span class="p">{</span>
-        <span class="s2">"glt_x"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"latitude"</span><span class="p">,</span> <span class="s2">"longitude"</span><span class="p">],</span> <span class="n">ds</span><span class="o">.</span><span class="n">glt_x</span><span class="o">.</span><span class="n">data</span><span class="p">),</span>
-        <span class="s2">"glt_y"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"latitude"</span><span class="p">,</span> <span class="s2">"longitude"</span><span class="p">],</span> <span class="n">ds</span><span class="o">.</span><span class="n">glt_y</span><span class="o">.</span><span class="n">data</span><span class="p">),</span>
+        <span class="s2">"glt_x"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"latitude"</span><span class="p">,</span> <span class="s2">"longitude"</span><span class="p">],</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">glt_x</span><span class="o">.</span><span class="n">values</span><span class="p">)),</span>
+        <span class="s2">"glt_y"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"latitude"</span><span class="p">,</span> <span class="s2">"longitude"</span><span class="p">],</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">glt_y</span><span class="o">.</span><span class="n">values</span><span class="p">)),</span>
     <span class="p">}</span>
     <span class="n">coords</span> <span class="o">=</span> <span class="p">{</span>
         <span class="s2">"latitude"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"latitude"</span><span class="p">],</span> <span class="n">lat</span><span class="p">),</span>
         <span class="s2">"longitude"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"longitude"</span><span class="p">],</span> <span class="n">lon</span><span class="p">),</span>
-        <span class="s2">"ortho_y"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"latitude"</span><span class="p">],</span> <span class="n">ds</span><span class="o">.</span><span class="n">ortho_y</span><span class="o">.</span><span class="n">data</span><span class="p">),</span>
-        <span class="s2">"ortho_x"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"longitude"</span><span class="p">],</span> <span class="n">ds</span><span class="o">.</span><span class="n">ortho_x</span><span class="o">.</span><span class="n">data</span><span class="p">),</span>
+        <span class="s2">"ortho_y"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"latitude"</span><span class="p">],</span> <span class="n">ortho_y_vals</span><span class="p">),</span>
+        <span class="s2">"ortho_x"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"longitude"</span><span class="p">],</span> <span class="n">ortho_x_vals</span><span class="p">),</span>
     <span class="p">}</span>
     <span class="n">glt_ds</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">(</span><span class="n">data_vars</span><span class="o">=</span><span class="n">data_vars</span><span class="p">,</span> <span class="n">coords</span><span class="o">=</span><span class="n">coords</span><span class="p">,</span> <span class="n">attrs</span><span class="o">=</span><span class="n">ds</span><span class="o">.</span><span class="n">attrs</span><span class="p">)</span>
-    <span class="n">glt_ds</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">write_crs</span><span class="p">(</span><span class="n">glt_ds</span><span class="o">.</span><span class="n">spatial_ref</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-
-    <span class="c1"># Clip the emit glt</span>
-    <span class="n">clipped</span> <span class="o">=</span> <span class="n">glt_ds</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">shape</span><span class="o">.</span><span class="n">geometry</span><span class="o">.</span><span class="n">values</span><span class="p">,</span> <span class="n">shape</span><span class="o">.</span><span class="n">crs</span><span class="p">,</span> <span class="n">all_touched</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">active</span> <span class="o">==</span> <span class="s2">"terrio"</span><span class="p">:</span>
+        <span class="n">ensure_terrio_xarray</span><span class="p">()</span>
+        <span class="n">glt_ds</span><span class="o">.</span><span class="n">terrio</span><span class="o">.</span><span class="n">set_spatial_dims</span><span class="p">(</span>
+            <span class="n">x_dim</span><span class="o">=</span><span class="s2">"longitude"</span><span class="p">,</span> <span class="n">y_dim</span><span class="o">=</span><span class="s2">"latitude"</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span>
+        <span class="p">)</span>
+        <span class="n">glt_ds</span><span class="o">.</span><span class="n">terrio</span><span class="o">.</span><span class="n">write_crs</span><span class="p">(</span><span class="n">glt_ds</span><span class="o">.</span><span class="n">spatial_ref</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">clipped</span> <span class="o">=</span> <span class="n">glt_ds</span><span class="o">.</span><span class="n">terrio</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">shape</span><span class="o">.</span><span class="n">geometry</span><span class="o">.</span><span class="n">values</span><span class="p">,</span> <span class="n">shape</span><span class="o">.</span><span class="n">crs</span><span class="p">,</span> <span class="n">all_touched</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">glt_ds</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">write_crs</span><span class="p">(</span><span class="n">glt_ds</span><span class="o">.</span><span class="n">spatial_ref</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">clipped</span> <span class="o">=</span> <span class="n">glt_ds</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">shape</span><span class="o">.</span><span class="n">geometry</span><span class="o">.</span><span class="n">values</span><span class="p">,</span> <span class="n">shape</span><span class="o">.</span><span class="n">crs</span><span class="p">,</span> <span class="n">all_touched</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 
     <span class="c1"># Pull new geotransform from clipped glt</span>
     <span class="n">clipped_gt</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span>
@@ -5078,7 +5442,7 @@ used to orthorectify the data at a later point in a workflow.</p>
 
 
 <h2 id="hypercoast.emit.read_emit" class="doc doc-heading">
-<code class="highlight language-python"><span class="n">read_emit</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">ortho</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+<code class="highlight language-python"><span class="n">read_emit</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">ortho</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s1">'nearest'</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
 
 
 <a href="#hypercoast.emit.read_emit" class="headerlink" title="Permanent link">&para;</a></h2>
@@ -5123,6 +5487,13 @@ used to orthorectify the data at a later point in a workflow.</p>
         <td><code>&#39;nearest&#39;</code></td>
       </tr>
       <tr>
+        <td><code>backend</code></td>
+        <td><code>str</code></td>
+        <td><p>I/O backend to use (<code>"terrio"</code> or <code>"legacy"</code>).
+Defaults to the active HyperCoast I/O backend.</p></td>
+        <td><code>None</code></td>
+      </tr>
+      <tr>
         <td><code>**kwargs</code></td>
         <td></td>
         <td><p>Additional keyword arguments to be passed to <code>xr.open_dataset</code>.</p></td>
@@ -5148,10 +5519,11 @@ used to orthorectify the data at a later point in a workflow.</p>
         <details class="quote">
           <summary>Source code in <code>hypercoast/emit.py</code></summary>
           <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read_emit</span><span class="p">(</span>
-    <span class="n">filepath</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">filepath</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">],</span>
     <span class="n">ortho</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-    <span class="n">wavelengths</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">tuple</span><span class="p">,</span> <span class="nb">list</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">wavelengths</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">tuple</span><span class="p">,</span> <span class="nb">list</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">method</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"nearest"</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">xr</span><span class="o">.</span><span class="n">Dataset</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
@@ -5162,38 +5534,78 @@ used to orthorectify the data at a later point in a workflow.</p>
 <span class="sd">        ortho (bool, optional): If True, the function will return an orthorectified dataset. Defaults to True.</span>
 <span class="sd">        wavelengths (array-like, optional): The specific wavelengths to select. If None, all wavelengths are selected. Defaults to None.</span>
 <span class="sd">        method (str, optional): The method to use for data selection. Defaults to "nearest".</span>
+<span class="sd">        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).</span>
+<span class="sd">            Defaults to the active HyperCoast I/O backend.</span>
 <span class="sd">        **kwargs: Additional keyword arguments to be passed to `xr.open_dataset`.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        xarray.Dataset: The dataset with new coordinates assigned.</span>
 
 <span class="sd">    """</span>
+    <span class="n">active</span> <span class="o">=</span> <span class="n">resolve_backend</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
 
     <span class="k">if</span> <span class="n">ortho</span> <span class="ow">is</span> <span class="kc">True</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">emit_xarray</span><span class="p">(</span>
-            <span class="n">filepath</span><span class="p">,</span> <span class="n">ortho</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">wavelengths</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span>
+            <span class="n">filepath</span><span class="p">,</span>
+            <span class="n">ortho</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+            <span class="n">wavelengths</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span>
+            <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">,</span>
+            <span class="n">backend</span><span class="o">=</span><span class="n">active</span><span class="p">,</span>
+            <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
         <span class="p">)</span>
-    <span class="k">else</span><span class="p">:</span>
-        <span class="n">ds</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
-        <span class="n">wvl</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"sensor_band_parameters"</span><span class="p">)</span>
-        <span class="n">loc</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"location"</span><span class="p">)</span>
-        <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">assign_coords</span><span class="p">(</span>
-            <span class="p">{</span>
-                <span class="s2">"downtrack"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"downtrack"</span><span class="p">],</span> <span class="n">ds</span><span class="o">.</span><span class="n">downtrack</span><span class="o">.</span><span class="n">data</span><span class="p">),</span>
-                <span class="s2">"crosstrack"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"crosstrack"</span><span class="p">],</span> <span class="n">ds</span><span class="o">.</span><span class="n">crosstrack</span><span class="o">.</span><span class="n">data</span><span class="p">),</span>
-                <span class="o">**</span><span class="n">wvl</span><span class="o">.</span><span class="n">variables</span><span class="p">,</span>
-                <span class="o">**</span><span class="n">loc</span><span class="o">.</span><span class="n">variables</span><span class="p">,</span>
-            <span class="p">}</span>
-        <span class="p">)</span>
-        <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">swap_dims</span><span class="p">({</span><span class="s2">"bands"</span><span class="p">:</span> <span class="s2">"wavelengths"</span><span class="p">})</span>
-        <span class="k">del</span> <span class="n">wvl</span>
-        <span class="k">del</span> <span class="n">loc</span>
 
-        <span class="k">if</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">sel</span><span class="p">(</span><span class="n">wavelengths</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">active</span> <span class="o">==</span> <span class="s2">"terrio"</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
+        <span class="n">supported_multidim_keys</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"mask_and_scale"</span><span class="p">,</span> <span class="s2">"decode_coords"</span><span class="p">}</span>
+        <span class="n">unsupported</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">set</span><span class="p">(</span><span class="n">kwargs</span><span class="p">)</span> <span class="o">-</span> <span class="n">supported_multidim_keys</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">unsupported</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">backend</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"Unsupported keyword arguments for terrio read_emit: </span><span class="si">{</span><span class="n">unsupported</span><span class="si">}</span><span class="s2">. "</span>
+                    <span class="s2">"Use backend='legacy' to pass xarray.open_dataset options."</span>
+                <span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">md_kwargs</span> <span class="o">=</span> <span class="p">{</span><span class="n">k</span><span class="p">:</span> <span class="n">kwargs</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">kwargs</span> <span class="k">if</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">supported_multidim_keys</span><span class="p">}</span>
+            <span class="n">ds</span> <span class="o">=</span> <span class="n">open_multidim_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="o">**</span><span class="n">md_kwargs</span><span class="p">)</span>
+            <span class="n">wvl</span> <span class="o">=</span> <span class="n">open_multidim_dataset</span><span class="p">(</span>
+                <span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"sensor_band_parameters"</span><span class="p">,</span> <span class="o">**</span><span class="n">md_kwargs</span>
+            <span class="p">)</span>
+            <span class="n">loc</span> <span class="o">=</span> <span class="n">open_multidim_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"location"</span><span class="p">,</span> <span class="o">**</span><span class="n">md_kwargs</span><span class="p">)</span>
+            <span class="n">ds</span><span class="p">,</span> <span class="n">loc</span><span class="p">,</span> <span class="n">wvl</span> <span class="o">=</span> <span class="n">_normalize_multidim_emit_groups</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="n">loc</span><span class="p">,</span> <span class="n">wvl</span><span class="p">)</span>
+            <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">assign_coords</span><span class="p">(</span>
+                <span class="p">{</span>
+                    <span class="s2">"downtrack"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"downtrack"</span><span class="p">],</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">sizes</span><span class="p">[</span><span class="s2">"downtrack"</span><span class="p">])),</span>
+                    <span class="s2">"crosstrack"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"crosstrack"</span><span class="p">],</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">sizes</span><span class="p">[</span><span class="s2">"crosstrack"</span><span class="p">])),</span>
+                    <span class="o">**</span><span class="n">wvl</span><span class="o">.</span><span class="n">variables</span><span class="p">,</span>
+                    <span class="o">**</span><span class="n">loc</span><span class="o">.</span><span class="n">variables</span><span class="p">,</span>
+                <span class="p">}</span>
+            <span class="p">)</span>
+            <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">swap_dims</span><span class="p">({</span><span class="s2">"bands"</span><span class="p">:</span> <span class="s2">"wavelengths"</span><span class="p">})</span>
+            <span class="k">if</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">sel</span><span class="p">(</span><span class="n">wavelengths</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">)</span>
+            <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">rename</span><span class="p">({</span><span class="s2">"wavelengths"</span><span class="p">:</span> <span class="s2">"wavelength"</span><span class="p">})</span>
+            <span class="n">ds</span><span class="p">[</span><span class="s2">"wavelength"</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"units"</span><span class="p">,</span> <span class="s2">"nm"</span><span class="p">)</span>
+            <span class="k">return</span> <span class="n">ds</span>
 
-        <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">rename</span><span class="p">({</span><span class="s2">"wavelengths"</span><span class="p">:</span> <span class="s2">"wavelength"</span><span class="p">})</span>
-        <span class="k">return</span> <span class="n">ds</span>
+    <span class="n">ds</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+    <span class="n">wvl</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"sensor_band_parameters"</span><span class="p">)</span>
+    <span class="n">loc</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">filepath</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="s2">"location"</span><span class="p">)</span>
+    <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">assign_coords</span><span class="p">(</span>
+        <span class="p">{</span>
+            <span class="s2">"downtrack"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"downtrack"</span><span class="p">],</span> <span class="n">ds</span><span class="o">.</span><span class="n">downtrack</span><span class="o">.</span><span class="n">data</span><span class="p">),</span>
+            <span class="s2">"crosstrack"</span><span class="p">:</span> <span class="p">([</span><span class="s2">"crosstrack"</span><span class="p">],</span> <span class="n">ds</span><span class="o">.</span><span class="n">crosstrack</span><span class="o">.</span><span class="n">data</span><span class="p">),</span>
+            <span class="o">**</span><span class="n">wvl</span><span class="o">.</span><span class="n">variables</span><span class="p">,</span>
+            <span class="o">**</span><span class="n">loc</span><span class="o">.</span><span class="n">variables</span><span class="p">,</span>
+        <span class="p">}</span>
+    <span class="p">)</span>
+    <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">swap_dims</span><span class="p">({</span><span class="s2">"bands"</span><span class="p">:</span> <span class="s2">"wavelengths"</span><span class="p">})</span>
+    <span class="k">del</span> <span class="n">wvl</span>
+    <span class="k">del</span> <span class="n">loc</span>
+
+    <span class="k">if</span> <span class="n">wavelengths</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">sel</span><span class="p">(</span><span class="n">wavelengths</span><span class="o">=</span><span class="n">wavelengths</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">)</span>
+
+    <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">rename</span><span class="p">({</span><span class="s2">"wavelengths"</span><span class="p">:</span> <span class="s2">"wavelength"</span><span class="p">})</span>
+    <span class="k">return</span> <span class="n">ds</span>
 </code></pre></div>
         </details>
     </div>
