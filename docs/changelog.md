@@ -1,6 +1,17 @@
 # Changelog
 
-## v0.27.0 - Current
+## v0.28.0 - Current
+
+**What's Changed**
+
+-   Adopt `terrio>=0.11.0` as the default pure-Rust hyperspectral I/O backend across all sensors and the QGIS plugin, with opt-in legacy support via `HyperCoast[legacy]` in [#297](https://github.com/opengeos/HyperCoast/pull/297).
+-   Add `terrio` example notebooks covering pure-Rust I/O and lazy remote HTTPS streaming.
+-   Make the QGIS plugin registry-driven to support all HyperCoast hyperspectral formats in [#289](https://github.com/opengeos/HyperCoast/pull/289).
+-   Fix QGIS plugin tests under pytest 9.2 and drop Netlify preview workflow in [#293](https://github.com/opengeos/HyperCoast/pull/293).
+
+**Full Changelog**: [v0.27.0...v0.28.0](https://github.com/opengeos/HyperCoast/compare/v0.27.0...v0.28.0)
+
+## v0.27.0 - May 29, 2026
 
 **What's Changed**
 
