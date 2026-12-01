@@ -31,6 +31,13 @@ except ImportError:
     HAS_XARRAY = False
 
 try:
+    import terrio
+
+    HAS_TERRIO = True
+except ImportError:
+    HAS_TERRIO = False
+
+try:
     import rasterio
     from rasterio.transform import from_bounds
 
@@ -717,7 +724,11 @@ class HyperspectralDataset:
 
         try:
             self.crs = ds.attrs.get("crs", "EPSG:4326")
-            if hasattr(ds, "rio") and ds.rio.crs:
+            if hasattr(ds, "terrio") and ds.terrio.crs:
+                self.crs = str(ds.terrio.crs)
+                bounds = ds.terrio.bounds()
+                self.bounds = tuple(bounds)
+            elif hasattr(ds, "rio") and ds.rio.crs:
                 bounds = ds.rio.bounds()
                 self.bounds = tuple(bounds)
         except Exception:
@@ -775,7 +786,11 @@ class HyperspectralDataset:
 
         # Try to get CRS and bounds
         try:
-            if hasattr(ds, "rio") and ds.rio.crs:
+            if hasattr(ds, "terrio") and ds.terrio.crs:
+                self.crs = str(ds.terrio.crs)
+                bounds = ds.terrio.bounds()
+                self.bounds = tuple(bounds)
+            elif hasattr(ds, "rio") and ds.rio.crs:
                 self.crs = str(ds.rio.crs)
                 bounds = ds.rio.bounds()
                 self.bounds = tuple(bounds)
@@ -1022,18 +1037,27 @@ class HyperspectralDataset:
             _, ext = os.path.splitext(self.filepath.lower())
 
             if ext in [".tif", ".tiff"]:
+                if HAS_TERRIO:
+                    import terrio.xarray  # noqa: F401
 
-                ds = xr.open_dataset(self.filepath, engine="rasterio")
+                    ds = xr.open_dataset(self.filepath, engine="terrio")
+                else:
+                    ds = xr.open_dataset(self.filepath, engine="rasterio")
 
                 if "band" in ds.dims:
-                    n_bands = ds.dims["band"]
+                    n_bands = ds.sizes["band"]
                     wavelengths = np.arange(1, n_bands + 1)
                     ds = ds.assign_coords({"wavelength": ("band", wavelengths)})
                     ds = ds.swap_dims({"band": "wavelength"})
 
-                self.crs = str(ds.rio.crs) if ds.rio.crs else "EPSG:4326"
-                bounds = ds.rio.bounds()
-                self.bounds = tuple(bounds)
+                if hasattr(ds, "terrio") and ds.terrio.crs:
+                    self.crs = str(ds.terrio.crs)
+                    self.bounds = tuple(ds.terrio.bounds())
+                elif hasattr(ds, "rio") and ds.rio.crs:
+                    self.crs = str(ds.rio.crs)
+                    self.bounds = tuple(ds.rio.bounds())
+                else:
+                    self.crs = "EPSG:4326"
 
             else:
                 ds = self._open_dataset_with_fallback_engines(self.filepath, ext)
@@ -1070,7 +1094,12 @@ class HyperspectralDataset:
 
     def _open_dataset_with_fallback_engines(self, filepath, ext):
         """Open NetCDF/HDF datasets with multiple backend engines."""
-        engines = [None, "h5netcdf", "netcdf4", "scipy"]
+        engines = (["terrio"] if HAS_TERRIO else []) + [
+            None,
+            "h5netcdf",
+            "netcdf4",
+            "scipy",
+        ]
         errors = []
 
         for engine in engines:
@@ -1080,6 +1109,10 @@ class HyperspectralDataset:
                     f"Trying xarray open_dataset engine={label} for file={filepath}",
                     LOG_INFO,
                 )
+                if engine == "terrio":
+                    from terrio.xarray import open_multidim
+
+                    return open_multidim(filepath)
                 if engine is None:
                     return xr.open_dataset(filepath)
                 return xr.open_dataset(filepath, engine=engine)
@@ -1097,7 +1130,7 @@ class HyperspectralDataset:
 
     def _select_group_engine(self, filepath, required_groups):
         """Select a backend engine that can open root + all required groups."""
-        engines = ["h5netcdf", "netcdf4"]
+        engines = (["terrio"] if HAS_TERRIO else []) + ["h5netcdf", "netcdf4"]
 
         errors = []
         for engine in engines:
@@ -1604,7 +1637,10 @@ class HyperspectralDataset:
 
                 # PACE AOP needs gridding first
                 image = hypercoast.pace_to_image(
-                    self.dataset, wavelengths=wavelengths, method="nearest"
+                    self.dataset,
+                    wavelengths=wavelengths,
+                    method="nearest",
+                    output=output_path,
                 )
 
             elif self._is_reader_data_type():
@@ -1616,6 +1652,7 @@ class HyperspectralDataset:
                     self.dataset,
                     wavelengths=wavelengths,
                     method="nearest",
+                    output=output_path,
                 )
 
             else:
@@ -1625,7 +1662,10 @@ class HyperspectralDataset:
                     )
                 return self._export_fallback(output_path, wavelengths, None)
 
-            # Save the image to the output path
+            if os.path.isfile(output_path) and os.path.getsize(output_path) > 0:
+                return output_path
+
+            # Fallback for legacy/mock converters returning an in-memory image object
             from leafmap import image_to_geotiff
 
             image_to_geotiff(image, output_path, dtype="float32")
@@ -1700,33 +1740,45 @@ class HyperspectralDataset:
             x_values = np.asarray(grid.coords["longitude"].values, dtype="float64")
             data = self._orient_array_north_up(data, y_values, y_axis=0)
             height, width = data.shape
-            transform = from_bounds(
-                float(np.nanmin(x_values)),
-                float(np.nanmin(y_values)),
-                float(np.nanmax(x_values)),
-                float(np.nanmax(y_values)),
-                width,
-                height,
-            )
             nodata = -9999.0
             data = np.where(np.isfinite(data), data, nodata).astype("float32")
+            xmin = float(np.nanmin(x_values))
+            ymin = float(np.nanmin(y_values))
+            xmax = float(np.nanmax(x_values))
+            ymax = float(np.nanmax(y_values))
 
-            with rasterio.open(
-                output_path,
-                "w",
-                driver="GTiff",
-                height=height,
-                width=width,
-                count=1,
-                dtype="float32",
-                crs=self.crs or "EPSG:4326",
-                transform=transform,
-                nodata=nodata,
-                tiled=True,
-                compress="deflate",
-            ) as dst:
-                dst.write(data, 1)
-                dst.set_band_description(1, variable)
+            if HAS_TERRIO:
+                xres = (xmax - xmin) / width if width else 1.0
+                yres = -(ymax - ymin) / height if height else -1.0
+                terrio.Raster.from_array(
+                    np.ascontiguousarray(data),
+                    transform=(xmin, xres, 0.0, ymax, 0.0, yres),
+                    crs=self.crs or "EPSG:4326",
+                    nodata=nodata,
+                ).write(
+                    output_path,
+                    driver="GTiff",
+                    compress="DEFLATE",
+                    band_metadata=[{"description": variable}],
+                )
+            else:
+                transform = from_bounds(xmin, ymin, xmax, ymax, width, height)
+                with rasterio.open(
+                    output_path,
+                    "w",
+                    driver="GTiff",
+                    height=height,
+                    width=width,
+                    count=1,
+                    dtype="float32",
+                    crs=self.crs or "EPSG:4326",
+                    transform=transform,
+                    nodata=nodata,
+                    tiled=True,
+                    compress="deflate",
+                ) as dst:
+                    dst.write(data, 1)
+                    dst.set_band_description(1, variable)
 
             _log(
                 f"PACE BGC GeoTIFF export succeeded: variable={variable}, "
@@ -1892,30 +1944,56 @@ class HyperspectralDataset:
         )
         height = arr.shape[1]
         width = arr.shape[2]
-        transform = from_bounds(*bounds, width, height)
-
         nodata = -9999.0
         arr = np.where(np.isfinite(arr), arr, nodata).astype("float32")
 
-        with rasterio.open(
-            output_path,
-            "w",
-            driver="GTiff",
-            height=height,
-            width=width,
-            count=arr.shape[0],
-            dtype="float32",
-            crs=self.crs or "EPSG:4326",
-            transform=transform,
-            nodata=nodata,
-            tiled=True,
-            compress="deflate",
-        ) as dst:
-            dst.write(arr)
-            if "wavelength" in data.coords:
-                selected_wavelengths = np.atleast_1d(data.coords["wavelength"].values)
-                for idx, wavelength in enumerate(selected_wavelengths, start=1):
-                    dst.set_band_description(idx, f"{float(wavelength):.2f} nm")
+        descriptions = None
+        if "wavelength" in data.coords:
+            selected_wavelengths = np.atleast_1d(data.coords["wavelength"].values)
+            descriptions = [
+                f"{float(wavelength):.2f} nm" for wavelength in selected_wavelengths
+            ]
+
+        if HAS_TERRIO:
+            xmin, ymin, xmax, ymax = bounds
+            xres = (xmax - xmin) / width if width else 1.0
+            yres = -(ymax - ymin) / height if height else -1.0
+            band_meta = (
+                [{"description": desc} for desc in descriptions]
+                if descriptions
+                else None
+            )
+            terrio.Raster.from_array(
+                np.ascontiguousarray(arr),
+                transform=(xmin, xres, 0.0, ymax, 0.0, yres),
+                crs=self.crs or "EPSG:4326",
+                nodata=nodata,
+            ).write(
+                output_path,
+                driver="GTiff",
+                compress="DEFLATE",
+                band_metadata=band_meta,
+            )
+        else:
+            transform = from_bounds(*bounds, width, height)
+            with rasterio.open(
+                output_path,
+                "w",
+                driver="GTiff",
+                height=height,
+                width=width,
+                count=arr.shape[0],
+                dtype="float32",
+                crs=self.crs or "EPSG:4326",
+                transform=transform,
+                nodata=nodata,
+                tiled=True,
+                compress="deflate",
+            ) as dst:
+                dst.write(arr)
+                if descriptions:
+                    for idx, desc in enumerate(descriptions, start=1):
+                        dst.set_band_description(idx, desc)
 
         _log(f"Rectilinear GeoTIFF export succeeded: {output_path}", LOG_INFO)
         return output_path

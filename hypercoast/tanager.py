@@ -13,13 +13,18 @@ import warnings
 from datetime import datetime, timezone
 from typing import List, Optional, Tuple, Union
 
-import h5py
 import matplotlib.pyplot as plt
 import numpy as np
 import requests
 import xarray as xr
 
 from .common import download_file
+from .io_backend import (
+    attach_spatial_metadata,
+    ensure_terrio_xarray,
+    export_to_image,
+    resolve_backend,
+)
 
 TANAGER_STAC_CATALOG_URL = (
     "https://www.planet.com/data/stac/tanager-core-imagery/catalog.json"
@@ -300,17 +305,8 @@ def _read_wavelengths_from_stac_item(stac_item, asset_key):
     return _ensure_nm(wl), _ensure_fwhm_nm(fwhm)
 
 
-def _parse_hdfeos_grid_metadata(h5_file):
-    """Parse HDFEOS GRID projection metadata from StructMetadata.0."""
-    path = "HDFEOS INFORMATION/StructMetadata.0"
-    if path not in h5_file:
-        return {}
-
-    raw = h5_file[path][()]
-    if isinstance(raw, bytes):
-        text = raw.decode("utf-8", "ignore")
-    else:
-        text = str(raw)
+def _parse_hdfeos_grid_metadata_text(text):
+    """Parse HDFEOS GRID projection metadata from StructMetadata.0 text."""
 
     def _number(name, cast=float):
         match = re.search(rf"{name}=(-?\d+(?:\.\d+)?)", text)
@@ -330,6 +326,82 @@ def _parse_hdfeos_grid_metadata(h5_file):
         "projection": "HE5_GCTP_UTM" if "Projection=HE5_GCTP_UTM" in text else None,
         "zone_code": _number("ZoneCode", int),
     }
+
+
+def _parse_hdfeos_grid_metadata(h5_file):
+    """Parse HDFEOS GRID projection metadata from StructMetadata.0."""
+    path = "HDFEOS INFORMATION/StructMetadata.0"
+    if path not in h5_file:
+        return {}
+
+    raw = h5_file[path][()]
+    if isinstance(raw, bytes):
+        text = raw.decode("utf-8", "ignore")
+    else:
+        text = str(raw)
+    return _parse_hdfeos_grid_metadata_text(text)
+
+
+def _find_multidim_group(node, target_path):
+    """Find a group node in ``terrio.MultidimDataset.info()`` by path."""
+    if node.get("path") == target_path:
+        return node
+    for child in node.get("groups", ()):
+        found = _find_multidim_group(child, target_path)
+        if found is not None:
+            return found
+    return None
+
+
+def _grid_latlon_terrio(filepath, y_size, x_size):
+    """Build 2-D latitude/longitude arrays for an HDFEOS GRID Tanager file via terrio."""
+    import terrio
+
+    md = terrio.open_multidim(filepath)
+    info = md.info()["root"]
+    grid_node = _find_multidim_group(info, "/HDFEOS/GRIDS/HYP")
+    if grid_node is None:
+        return None, None
+
+    grid_info = {}
+    try:
+        text = md.read_string("/HDFEOS INFORMATION/StructMetadata.0")
+        grid_info = _parse_hdfeos_grid_metadata_text(text)
+    except Exception:
+        grid_info = {}
+
+    attrs = grid_node.get("attributes") or {}
+    epsg = attrs.get("epsg_code")
+    if epsg is not None:
+        epsg = int(epsg)
+    elif grid_info.get("projection") == "HE5_GCTP_UTM" and grid_info.get("zone_code"):
+        zone = int(grid_info["zone_code"])
+        epsg = 32600 + zone if zone > 0 else 32700 + abs(zone)
+
+    upper_left = grid_info.get("upper_left")
+    lower_right = grid_info.get("lower_right")
+    if epsg is None or upper_left is None or lower_right is None:
+        return None, None
+
+    left, top = upper_left
+    right, bottom = lower_right
+    x_res = (right - left) / x_size
+    y_res = (top - bottom) / y_size
+    x = np.linspace(left + x_res / 2, right - x_res / 2, x_size)
+    y = np.linspace(top - y_res / 2, bottom + y_res / 2, y_size)
+    x2d, y2d = np.meshgrid(x, y)
+
+    try:
+        from pyproj import Transformer
+    except ImportError as exc:
+        raise ImportError(
+            "Reading orthorectified Tanager GRID products requires pyproj. "
+            "Install pyproj or geopandas to generate latitude/longitude coordinates."
+        ) from exc
+
+    transformer = Transformer.from_crs(f"EPSG:{epsg}", "EPSG:4326", always_xy=True)
+    lon, lat = transformer.transform(x2d, y2d)
+    return lat, lon
 
 
 def _grid_latlon(h5_file, layout):
@@ -832,6 +904,8 @@ def _discover_tanager_layout(h5_file, product=None):
         best = {"size": -1, "path": None, "name": None, "shape": None}
 
         def _visitor(name, obj):
+            import h5py
+
             if not isinstance(obj, h5py.Dataset):
                 return
             if obj.ndim != 3 or not np.issubdtype(obj.dtype, np.floating):
@@ -889,6 +963,8 @@ def _discover_tanager_layout(h5_file, product=None):
         found_lon = []
 
         def _geo_visitor(name, obj):
+            import h5py
+
             if not isinstance(obj, h5py.Dataset) or obj.ndim != 2:
                 return
             leaf = name.rsplit("/", 1)[-1].lower()
@@ -1049,6 +1125,7 @@ def read_tanager(
     wavelengths=None,
     fwhm=None,
     product=None,
+    backend=None,
     **kwargs,
 ):
     """Read Planet Tanager HDF5 hyperspectral data and return an xarray.Dataset.
@@ -1079,6 +1156,8 @@ def read_tanager(
             to use directly. Same length rules as ``wavelengths``.
         product (str, optional): Force a specific product variant. One of
             ``basic_radiance``, ``ortho_radiance``, ``basic_sr``, ``ortho_sr``.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
         **kwargs: Extra keyword arguments forwarded to ``xr.Dataset``.
 
     Returns:
@@ -1090,6 +1169,148 @@ def read_tanager(
     Raises:
         ValueError: If no 3-D hyperspectral cube can be located in the file.
     """
+    active = resolve_backend(backend)
+
+    if active == "terrio":
+        from terrio import hyperspectral as hs
+
+        if product is not None and product not in _PRODUCT_VAR_NAME:
+            raise ValueError(
+                f"Unknown Tanager product '{product}'. Expected one of "
+                f"{sorted(_PRODUCT_VAR_NAME)}."
+            )
+
+        cube = hs.open_hyperspectral(filepath, sensor="tanager", product=product)
+        n_bands_total = cube.bands
+        cube_attrs = dict(cube.attributes) if isinstance(cube.attributes, dict) else {}
+        detected_product = product or cube_attrs.get("product") or "basic_radiance"
+        if detected_product not in _PRODUCT_VAR_NAME:
+            detected_product = "basic_radiance"
+        data_var_name = _PRODUCT_VAR_NAME[detected_product]
+        stac_asset_key = _PRODUCT_STAC_ASSET[detected_product]
+
+        wl_nm_full = (
+            np.asarray(cube.wavelengths_nm, dtype=float)
+            if cube.wavelengths_nm
+            else None
+        )
+        fwhm_nm_full = (
+            np.asarray(cube.fwhm_nm, dtype=float) if cube.fwhm_nm is not None else None
+        )
+
+        if bands is not None:
+            band_indices = [int(i) for i in np.arange(n_bands_total)[bands]]
+            cube_sel = cube.select_band_indices(band_indices)
+        else:
+            band_indices = None
+            cube_sel = cube
+
+        n_bands_selected = cube_sel.bands
+
+        swath = cube_sel.swath_coords()
+        if swath is not None:
+            lat, lon = swath
+            lat = np.asarray(lat)
+            lon = np.asarray(lon)
+        else:
+            lat, lon = _grid_latlon_terrio(filepath, cube_sel.rows, cube_sel.cols)
+        if lat is None or lon is None:
+            raise ValueError(
+                "Could not locate Latitude/Longitude datasets in the Tanager HDF5 file."
+            )
+
+        def _apply_band_slice_terrio(values, expected):
+            if values is None:
+                return None
+            arr = np.asarray(values)
+            if arr.size == expected and band_indices is not None:
+                arr = arr[band_indices]
+            return arr
+
+        wl_nm = _apply_band_slice_terrio(wl_nm_full, n_bands_total)
+        fwhm_nm = _apply_band_slice_terrio(fwhm_nm_full, n_bands_total)
+
+        if wavelengths is not None:
+            wl_nm = np.asarray(wavelengths, dtype=float).ravel()
+            if wl_nm.size == n_bands_total and band_indices is not None:
+                wl_nm = wl_nm[band_indices]
+            if wl_nm.size != n_bands_selected:
+                raise ValueError(
+                    f"`wavelengths` has length {wl_nm.size} but {n_bands_selected} "
+                    f"bands are being read."
+                )
+
+        if fwhm is not None:
+            fwhm_arr = np.asarray(fwhm, dtype=float).ravel()
+            if fwhm_arr.size == n_bands_total and band_indices is not None:
+                fwhm_arr = fwhm_arr[band_indices]
+            if fwhm_arr.size != n_bands_selected:
+                raise ValueError(
+                    f"`fwhm` has length {fwhm_arr.size} but {n_bands_selected} "
+                    f"bands are being read."
+                )
+            fwhm_nm = fwhm_arr
+
+        if wl_nm is None and stac_url is not None:
+            wl_stac, fwhm_stac = _read_wavelengths_from_stac(stac_url, stac_asset_key)
+            if wl_stac.size != n_bands_total:
+                raise ValueError(
+                    f"STAC item reports {wl_stac.size} bands but the data cube has "
+                    f"{n_bands_total} bands."
+                )
+            wl_nm = _apply_band_slice_terrio(wl_stac, n_bands_total)
+            fwhm_nm = _apply_band_slice_terrio(fwhm_stac, n_bands_total)
+
+        if wl_nm is None:
+            warnings.warn(
+                "No wavelength metadata found in the Tanager HDF5 file and no "
+                "`stac_url` or `wavelengths` supplied; falling back to integer "
+                "band indices. Pass `wavelengths` or `stac_url` for physical nm "
+                "values.",
+                UserWarning,
+                stacklevel=2,
+            )
+            wl_nm = np.arange(n_bands_selected, dtype=float)
+
+        if fwhm_nm is None:
+            fwhm_nm = np.full(n_bands_selected, np.nan)
+
+        ensure_terrio_xarray()
+        from terrio.hyperspectral._xarray import SpectralCubeBackendArray
+        from xarray.core import indexing
+
+        backend_arr = SpectralCubeBackendArray(cube_sel, "wyx")
+        data_var = xr.Variable(
+            ("wavelength", "y", "x"), indexing.LazilyIndexedArray(backend_arr)
+        )
+
+        ds = xr.Dataset(
+            data_vars={data_var_name: data_var},
+            coords={
+                "wavelength": ("wavelength", wl_nm),
+                "fwhm": ("wavelength", fwhm_nm),
+                "latitude": (("y", "x"), lat),
+                "longitude": (("y", "x"), lon),
+            },
+            attrs={
+                "source": "Planet Tanager HDF5",
+                "product": detected_product,
+                "stac_item": stac_url or "",
+                "data_var": data_var_name,
+            },
+            **kwargs,
+        )
+
+        if (
+            data_var_name == "surface_reflectance"
+            and "toa_radiance" not in ds.data_vars
+        ):
+            ds["toa_radiance"] = ds["surface_reflectance"]
+
+        return ds
+
+    import h5py
+
     if isinstance(filepath, str) and filepath.startswith("https://"):
         filepath = download_file(filepath)
 
@@ -1351,7 +1572,13 @@ def grid_tanager(
             **kwargs,
         )
 
-        dataset2["toa_radiance"].rio.write_crs("EPSG:4326", inplace=True)
+        attach_spatial_metadata(
+            dataset2["toa_radiance"],
+            crs="EPSG:4326",
+            x_dim="x",
+            y_dim="y",
+            set_crs_attr=False,
+        )
         return dataset2
 
     lat = dataset.latitude
@@ -1468,7 +1695,13 @@ def grid_tanager(
         **kwargs,
     )
 
-    dataset2["toa_radiance"].rio.write_crs("EPSG:4326", inplace=True)
+    attach_spatial_metadata(
+        dataset2["toa_radiance"],
+        crs="EPSG:4326",
+        x_dim="longitude",
+        y_dim="latitude",
+        set_crs_attr=False,
+    )
 
     return dataset2
 
@@ -1481,28 +1714,31 @@ def tanager_to_image(
     row_range=None,
     col_range=None,
     output=None,
+    backend=None,
     **kwargs,
 ):
     """
-    Converts an Tanager dataset to an image.
+    Converts a Tanager dataset to an image.
 
     Args:
-        dataset (xarray.Dataset or str): The dataset containing the EMIT data or the file path to the dataset.
+        dataset (xarray.Dataset or str): The dataset containing the Tanager data or the file path to the dataset.
         bands (array-like, optional): The specific band indices to select. Defaults to None.
         wavelengths (array-like, optional): The specific wavelength values to select. Takes priority over bands. Defaults to None.
         method (str, optional): The method to use for data interpolation. Defaults to "nearest".
         row_range (tuple, optional): Row range (start_row, end_row) to subset the data. Defaults to None.
         col_range (tuple, optional): Column range (start_col, end_col) to subset the data. Defaults to None.
-        output (str, optional): The file path where the image will be saved. If None, the image will be returned as a PIL Image object. Defaults to None.
-        **kwargs: Additional keyword arguments to be passed to `leafmap.array_to_image`.
+        output (str, optional): The file path where the image will be saved. If None, the image will be returned as an in-memory raster object. Defaults to None.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
+        **kwargs: Additional keyword arguments to be passed to the raster writer or `leafmap.array_to_image`.
 
     Returns:
-        rasterio.Dataset or None: The image converted from the dataset. If `output` is provided, the image will be saved to the specified file and the function will return None.
+        rasterio.Dataset, terrio.Raster, str, or None: The image converted from the dataset or the output path.
     """
-    from leafmap import array_to_image
+    active = resolve_backend(backend)
 
-    if isinstance(dataset, str):
-        dataset = read_tanager(dataset, bands=bands)
+    if isinstance(dataset, (str, os.PathLike)):
+        dataset = read_tanager(dataset, bands=bands, backend=active)
 
     grid = grid_tanager(
         dataset,
@@ -1514,9 +1750,11 @@ def tanager_to_image(
     )
 
     data = grid["toa_radiance"]
-    data.rio.write_crs("EPSG:4326", inplace=True)
+    attach_spatial_metadata(data, crs="EPSG:4326", set_crs_attr=False)
 
-    return array_to_image(data, transpose=False, output=output, **kwargs)
+    return export_to_image(
+        data, output=output, backend=active, transpose=False, **kwargs
+    )
 
 
 def filter_tanager(

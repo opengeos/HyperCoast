@@ -8,16 +8,42 @@ The source code is adapted from https://bit.ly/3KwyZkn. Credit goes to the
 original authors.
 """
 
+import os
 from typing import Any, List, Optional, Union
 
-import h5py
 import numpy as np
 import xarray as xr
 
 from .common import convert_coords
+from .io_backend import (
+    cube_to_xarray,
+    export_to_image,
+    get_crs,
+    resolve_backend,
+)
 
 
-def list_neon_datasets(filepath: str, print_node: bool = False) -> None:
+def _walk_multidim_datasets(node: dict, results: list) -> None:
+    """Recursively collect dataset entries from ``terrio.MultidimDataset.info()``."""
+    for arr in node.get("arrays", ()):
+        path = str(arr.get("path", "")).lstrip("/")
+        shape = tuple(d.get("size", 0) for d in arr.get("dimensions", ()))
+        dtype = arr.get("data_type", "unknown")
+        results.append((path, shape, dtype))
+    for unsup in node.get("unsupported_arrays", ()):
+        path = str(unsup.get("path", "")).lstrip("/")
+        shape = tuple(unsup.get("shape", ()))
+        dtype = unsup.get("data_type", "unknown")
+        results.append((path, shape, dtype))
+    for child in node.get("groups", ()):
+        _walk_multidim_datasets(child, results)
+
+
+def list_neon_datasets(
+    filepath: Union[str, os.PathLike],
+    print_node: bool = False,
+    backend: Optional[str] = None,
+) -> None:
     """
     Lists all the datasets in an HDF5 file.
 
@@ -25,29 +51,46 @@ def list_neon_datasets(filepath: str, print_node: bool = False) -> None:
         filepath (str): The path to the HDF5 file.
         print_node (bool, optional): If True, prints the node object of each dataset.
             If False, prints the name of each dataset. Defaults to False.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
     """
+    active = resolve_backend(backend)
+    if active == "terrio":
+        import terrio
 
-    f = h5py.File(filepath, "r")
+        md = terrio.open_multidim(filepath)
+        entries: list = []
+        _walk_multidim_datasets(md.info()["root"], entries)
+        for path, shape, dtype in entries:
+            if print_node:
+                print(f'<Dataset "{path}": shape {shape}, type "{dtype}">')
+            else:
+                print(path)
+        return
 
-    if print_node:
+    import h5py
 
-        def list_dataset(_, node):
-            if isinstance(node, h5py.Dataset):
-                print(node)
+    with h5py.File(filepath, "r") as f:
+        if print_node:
 
-    else:
+            def list_dataset(_, node):
+                if isinstance(node, h5py.Dataset):
+                    print(node)
 
-        def list_dataset(name, node):
-            if isinstance(node, h5py.Dataset):
-                print(name)
+        else:
 
-    f.visititems(list_dataset)
+            def list_dataset(name, node):
+                if isinstance(node, h5py.Dataset):
+                    print(name)
+
+        f.visititems(list_dataset)
 
 
 def read_neon(
-    filepath: str,
+    filepath: Union[str, os.PathLike],
     wavelengths: Optional[List[float]] = None,
     method: str = "nearest",
+    backend: Optional[str] = None,
     **kwargs: Any,
 ) -> xr.Dataset:
     """
@@ -59,11 +102,32 @@ def read_neon(
             all wavelengths are selected. Defaults to None.
         method (str, optional): The method to use for selection. Defaults to
             "nearest".
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
         **kwargs (Any): Additional arguments to pass to the selection method.
 
     Returns:
         xr.Dataset: The dataset containing the reflectance data.
     """
+    active = resolve_backend(backend)
+    if active == "terrio":
+        from terrio import hyperspectral as hs
+
+        cube = hs.open_hyperspectral(filepath, sensor="neon")
+        dataset = cube_to_xarray(cube, dims="yxw", lazy=True)
+        if "wavelength" in dataset.coords:
+            rounded_wl = [round(float(num), 2) for num in dataset["wavelength"].values]
+            dataset = dataset.assign_coords(wavelength=rounded_wl)
+        if cube.geo_transform is not None:
+            gt = cube.geo_transform
+            dataset.attrs["transform"] = (gt[1], gt[2], gt[0], gt[4], gt[5], gt[3])
+        dataset["reflectance"].attrs.update(dataset.attrs)
+        if wavelengths is not None:
+            dataset = dataset.sel(wavelength=wavelengths, method=method, **kwargs)
+        return dataset
+
+    import h5py
+
     with h5py.File(filepath, "r") as f:
         # Extract site code dynamically from NEON HDF file metadata
         # At the root of `keys` NEON stores the site code, which is the `root` folder at the [0] index of object `keys`
@@ -139,10 +203,11 @@ def read_neon(
 
 
 def neon_to_image(
-    dataset: Union[xr.Dataset, str],
+    dataset: Union[xr.Dataset, str, os.PathLike],
     wavelengths: Optional[np.ndarray] = None,
     method: str = "nearest",
     output: Optional[str] = None,
+    backend: Optional[str] = None,
     **kwargs: Any,
 ):
     """
@@ -156,28 +221,32 @@ def neon_to_image(
         method (str, optional): The method to use for data interpolation.
             Defaults to "nearest".
         output (str, optional): The file path where the image will be saved. If
-            None, the image will be returned as a PIL Image object. Defaults to None.
-        **kwargs (Any): Additional keyword arguments to be passed to
-            `leafmap.array_to_image`.
+            None, the image will be returned as an in-memory raster object. Defaults to None.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
+        **kwargs (Any): Additional keyword arguments to be passed to the raster
+            writer or `leafmap.array_to_image`.
 
     Returns:
-        Optional[rasterio.Dataset]: The image converted from the dataset. If
-            `output` is provided, the image will be saved to the specified file
-            and the function will return None.
+        Optional[rasterio.Dataset]: The image converted from the dataset, or the
+            output file path.
     """
-    from leafmap import array_to_image
+    active = resolve_backend(backend)
 
-    if isinstance(dataset, str):
-        dataset = read_neon(dataset, method=method)
-
-    if wavelengths is not None:
+    if isinstance(dataset, (str, os.PathLike)):
+        dataset = read_neon(
+            dataset, wavelengths=wavelengths, method=method, backend=active
+        )
+    elif wavelengths is not None:
         dataset = dataset.sel(wavelength=wavelengths, method=method)
 
-    return array_to_image(
+    return export_to_image(
         dataset["reflectance"],
         output=output,
+        backend=active,
         transpose=False,
         dtype=np.float32,
+        crs=get_crs(dataset),
         **kwargs,
     )
 
@@ -195,7 +264,7 @@ def extract_neon(ds, lat, lon):
         xarray.DataArray: The extracted data.
     """
 
-    crs = ds.attrs["crs"]
+    crs = get_crs(ds) or ds.attrs["crs"]
 
     x, y = convert_coords([[lat, lon]], "epsg:4326", crs)[0]
 

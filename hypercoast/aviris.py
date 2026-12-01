@@ -20,10 +20,15 @@ import os
 from typing import Any, List, Optional, Union
 
 import numpy as np
-import rioxarray  # noqa: F401 -- registers .rio accessor
 import xarray as xr
 
 from .common import convert_coords
+from .io_backend import (
+    cube_to_xarray,
+    export_to_image,
+    get_crs,
+    resolve_backend,
+)
 
 AVIRIS_NETCDF_SUFFIXES = (".nc", ".nc4", ".cdf")
 AVIRIS_ASSET_ALIASES = {
@@ -256,16 +261,10 @@ def _decode_attr(value: Any) -> Any:
 
 
 def _dataset_crs(dataset: xr.Dataset) -> str:
-    """Return CRS for an AVIRIS dataset from attrs, rio, or grid mapping."""
-    if dataset.attrs.get("crs"):
-        return dataset.attrs["crs"]
-
-    try:
-        crs = dataset.rio.crs
-        if crs is not None:
-            return crs.to_string()
-    except Exception:
-        pass
+    """Return CRS for an AVIRIS dataset from attrs, terrio/rio, or grid mapping."""
+    detected = get_crs(dataset)
+    if detected:
+        return detected
 
     mapping_names = []
     if "reflectance" in dataset:
@@ -281,12 +280,19 @@ def _dataset_crs(dataset: xr.Dataset) -> str:
         for attr in ("spatial_ref", "crs_wkt"):
             if attrs.get(attr):
                 return _decode_attr(attrs[attr])
+        decoded = {key: _decode_attr(value) for key, value in attrs.items()}
+        try:
+            from pyproj import CRS as PyprojCRS
+
+            crs = PyprojCRS.from_cf(decoded)
+            if crs is not None:
+                return crs.to_string()
+        except Exception:
+            pass
         try:
             from rasterio.crs import CRS
 
-            crs = CRS.from_cf(
-                {key: _decode_attr(value) for key, value in attrs.items()}
-            )
+            crs = CRS.from_cf(decoded)
             if crs is not None:
                 return crs.to_string()
         except Exception:
@@ -466,7 +472,7 @@ def get_aviris_asset_url(
 
 
 def read_aviris(
-    filepath: str,
+    filepath: Union[str, os.PathLike],
     wavelengths: Optional[List[float]] = None,
     method: str = "nearest",
     chunks: Any = "auto",
@@ -474,6 +480,7 @@ def read_aviris(
     variable: str = "reflectance",
     storage_options: Optional[dict] = None,
     group: Optional[str] = "reflectance",
+    backend: Optional[str] = None,
     **kwargs: Any,
 ) -> xr.Dataset:
     """
@@ -486,9 +493,8 @@ def read_aviris(
         method (str, optional): The method to use for selection. Defaults to
             "nearest".
         chunks (Any, optional): Chunking passed to ``xarray.open_dataset`` for
-            NetCDF inputs. Defaults to ``"auto"``.
-        engine (str, optional): Xarray backend engine for NetCDF inputs. Remote
-            NetCDF sources default to ``"h5netcdf"``.
+            NetCDF inputs (legacy backend). Defaults to ``"auto"``.
+        engine (str, optional): Xarray backend engine for NetCDF inputs.
         variable (str, optional): Data variable to read from NetCDF inputs.
             Defaults to ``"reflectance"``.
         storage_options (dict, optional): Options passed to ``fsspec.open`` for
@@ -496,6 +502,8 @@ def read_aviris(
         group (str, optional): NetCDF group containing the reflectance variable.
             Defaults to ``"reflectance"`` for AVIRIS-3/5 products. If the group
             is not present, the root dataset is opened.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
         **kwargs (Any): Additional arguments to pass to the selection method.
 
     Returns:
@@ -508,7 +516,89 @@ def read_aviris(
         filepath = os.fspath(filepath)
 
     file_name = _source_name(filepath)
-    if _is_netcdf_path(filepath) or _is_netcdf_path(file_name):
+    is_netcdf = _is_netcdf_path(filepath) or _is_netcdf_path(file_name)
+
+    if backend is not None:
+        use_terrio = resolve_backend(backend) == "terrio"
+    elif engine is not None:
+        use_terrio = engine == "terrio"
+    elif storage_options or not isinstance(filepath, str):
+        use_terrio = False
+    else:
+        use_terrio = resolve_backend(None) == "terrio"
+
+    if use_terrio and isinstance(filepath, str):
+        from terrio import hyperspectral as hs
+
+        open_path = (
+            filepath[:-4] if (not is_netcdf and filepath.endswith(".hdr")) else filepath
+        )
+        open_kwargs: dict[str, Any] = {"sensor": "aviris"}
+        if is_netcdf:
+            open_kwargs["variable"] = variable
+            open_kwargs["group"] = group
+
+        try:
+            cube = hs.open_hyperspectral(open_path, **open_kwargs)
+        except Exception:
+            if is_netcdf and group is not None:
+                open_kwargs["group"] = None
+                cube = hs.open_hyperspectral(open_path, **open_kwargs)
+            else:
+                raise
+        ds = cube_to_xarray(cube, dims="yxw", lazy=True)
+
+        if cube.variable != "reflectance" and cube.variable in ds.data_vars:
+            ds = ds.rename({cube.variable: "reflectance"})
+
+        if "wavelength" in ds.coords:
+            rounded = [round(float(num), 2) for num in ds["wavelength"].values]
+            ds = ds.assign_coords(wavelength=rounded)
+
+        if "y" in ds.coords:
+            ds["y"].attrs.setdefault("units", "m")
+            ds["y"].attrs.setdefault("standard_name", "projection_y_coordinate")
+            ds["y"].attrs.setdefault("long_name", "y coordinate of projection")
+        if "x" in ds.coords:
+            ds["x"].attrs.setdefault("units", "m")
+            ds["x"].attrs.setdefault("standard_name", "projection_x_coordinate")
+            ds["x"].attrs.setdefault("long_name", "x coordinate of projection")
+
+        global_atts = dict(ds.attrs)
+        global_atts.setdefault("Conventions", "CF-1.6")
+        fill_value = global_atts.get("_FillValue", -9999)
+        try:
+            if np.isnan(fill_value):
+                fill_value = -9999
+        except TypeError:
+            pass
+        ds.attrs = {
+            "units": global_atts.get("units", "unitless"),
+            "_FillValue": fill_value,
+            "grid_mapping": global_atts.get("grid_mapping", "crs"),
+            "standard_name": global_atts.get("standard_name", "reflectance"),
+            "long_name": global_atts.get(
+                "long_name", "atmospherically corrected surface reflectance"
+            ),
+        }
+        ds.attrs.update(global_atts)
+        ds.attrs["_FillValue"] = fill_value
+
+        crs_str = get_crs(ds)
+        if crs_str:
+            ds.attrs["crs"] = crs_str
+
+        if wavelengths is not None:
+            ds = ds.sel(wavelength=wavelengths, method=method, **kwargs)
+
+        if is_netcdf and file_name:
+            ds.attrs["_source"] = file_name
+            ds.attrs["_source_is_remote"] = _is_remote_path(file_name)
+        return ds
+
+    import rioxarray  # noqa: F401 -- registers .rio accessor
+
+    if is_netcdf:
         ds = _open_aviris_netcdf(
             filepath,
             chunks=chunks,
@@ -591,10 +681,11 @@ def read_aviris(
 
 
 def aviris_to_image(
-    dataset: Union[xr.Dataset, str],
+    dataset: Union[xr.Dataset, str, os.PathLike],
     wavelengths: Optional[np.ndarray] = None,
     method: str = "nearest",
     output: Optional[str] = None,
+    backend: Optional[str] = None,
     **kwargs: Any,
 ):
     """
@@ -608,26 +699,29 @@ def aviris_to_image(
         method (str, optional): The method to use for data interpolation.
             Defaults to "nearest".
         output (str, optional): The file path where the image will be saved. If
-            None, the image will be returned as a PIL Image object. Defaults to None.
-        **kwargs (Any): Additional keyword arguments to be passed to
-            `leafmap.array_to_image`.
+            None, the image will be returned as an in-memory raster object. Defaults to None.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
+        **kwargs (Any): Additional keyword arguments to be passed to the raster
+            writer or `leafmap.array_to_image`.
 
     Returns:
-        Optional[rasterio.Dataset]: The image converted from the dataset. If
-            `output` is provided, the image will be saved to the specified file
-            and the function will return None.
+        Optional[rasterio.Dataset]: The image converted from the dataset, or the
+            output file path.
     """
-    from leafmap import array_to_image
+    active = resolve_backend(backend)
 
-    if isinstance(dataset, str):
-        dataset = read_aviris(dataset, method=method)
-
-    if wavelengths is not None:
+    if isinstance(dataset, (str, os.PathLike)):
+        dataset = read_aviris(
+            dataset, wavelengths=wavelengths, method=method, backend=active
+        )
+    elif wavelengths is not None:
         dataset = dataset.sel(wavelength=wavelengths, method=method)
 
-    return array_to_image(
+    return export_to_image(
         dataset["reflectance"],
         output=output,
+        backend=active,
         transpose=False,
         dtype=np.float32,
         **kwargs,

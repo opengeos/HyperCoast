@@ -77,6 +77,12 @@ from .emit import (
     viz_emit,
 )
 from .enmap import enmap_to_image, extract_enmap, read_enmap
+from .io_backend import (
+    get_io_backend,
+    has_terrio,
+    resolve_backend,
+    set_io_backend,
+)
 from .neon import extract_neon, neon_to_image, read_neon
 from .pace import (
     extract_pace,
@@ -207,11 +213,13 @@ __all__ = [
     "get_cesl_metadata",
     "get_cesl_sites",
     "get_cesl_spectrum",
+    "get_io_backend",
     "get_sensor",
     "get_tanager_asset_url",
     "grid_pace",
     "grid_pace_bgc",
     "grid_tanager",
+    "has_terrio",
     "image_cube",
     "list_sensors",
     "list_workflows",
@@ -245,6 +253,7 @@ __all__ = [
     "read_wyvern",
     "register_sensor",
     "registry_as_dict",
+    "resolve_backend",
     "run_acolite",
     "search_aviris",
     "search_cesl",
@@ -257,6 +266,7 @@ __all__ = [
     "search_sensor",
     "search_tanager",
     "sensor_to_image",
+    "set_io_backend",
     "show_field_data",
     "spectral_angle",
     "spectral_anomaly",
@@ -436,8 +446,6 @@ class Map(leafmap.Map):
 
         """
 
-        import rioxarray as rxr
-
         if array_args is None:
             array_args = {}
         if open_args is None:
@@ -464,7 +472,11 @@ class Map(leafmap.Map):
         )
 
         if isinstance(source, str):
-            da = rxr.open_rasterio(source, **open_args)
+            if resolve_backend() == "terrio" and has_terrio():
+                from terrio.xarray import open_rasterio
+            else:
+                from rioxarray import open_rasterio
+            da = open_rasterio(source, **open_args)
             dims = da.dims
             da = da.transpose(dims[1], dims[2], dims[0])
 
@@ -491,8 +503,7 @@ class Map(leafmap.Map):
         open_args=None,
         **kwargs,
     ):
-        import rioxarray as rxr
-        from leafmap import array_to_image
+        from .io_backend import export_to_image
 
         if array_args is None:
             array_args = {}
@@ -501,7 +512,11 @@ class Map(leafmap.Map):
             open_args = {}
 
         if isinstance(source, str):
-            da = rxr.open_rasterio(source, **open_args)
+            if resolve_backend() == "terrio" and has_terrio():
+                from terrio.xarray import open_rasterio
+            else:
+                from rioxarray import open_rasterio
+            da = open_rasterio(source, **open_args)
             dims = da.dims
             da = da.transpose(dims[1], dims[2], dims[0])
             xds = da.to_dataset(name="data")
@@ -523,7 +538,7 @@ class Map(leafmap.Map):
 
         bands = [i - 1 for i in indexes]
         da = xds.isel(band=bands)["data"]
-        image = array_to_image(da, transpose=False)
+        image = export_to_image(da, output=None, transpose=False)
 
         self.add_raster(
             image,

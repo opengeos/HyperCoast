@@ -26,6 +26,12 @@ from .common import (
 from .desis import desis_to_image, extract_desis, read_desis
 from .emit import emit_to_image, read_emit
 from .enmap import enmap_to_image, extract_enmap, read_enmap
+from .io_backend import (
+    get_io_backend,
+    has_terrio,
+    resolve_backend,
+    set_io_backend,
+)
 from .neon import extract_neon, neon_to_image, read_neon
 from .pace import extract_pace, pace_to_image, read_pace
 from .prisma import extract_prisma, prisma_to_image, read_prisma
@@ -183,12 +189,19 @@ def get_sensor(name: str) -> SensorHandler:
     return SENSOR_REGISTRY[_ALIASES[key]]
 
 
-def read_sensor(sensor: str, source: Any, **kwargs: Any) -> xr.Dataset:
+def read_sensor(
+    sensor: str,
+    source: Any,
+    backend: Optional[str] = None,
+    **kwargs: Any,
+) -> xr.Dataset:
     """Read sensor data using the registered reader.
 
     Args:
         sensor: Sensor name or alias.
         source: Local source path or object accepted by the sensor reader.
+        backend: Optional I/O backend (``"terrio"`` or ``"legacy"``). Defaults to
+            the active backend from :func:`get_io_backend`.
         **kwargs: Additional reader keyword arguments.
 
     Returns:
@@ -200,6 +213,8 @@ def read_sensor(sensor: str, source: Any, **kwargs: Any) -> xr.Dataset:
     handler = get_sensor(sensor)
     if handler.read is None:
         raise NotImplementedError(f"{handler.name} has no registered reader.")
+    if backend is not None:
+        kwargs["backend"] = resolve_backend(backend)
     return handler.read(source, **kwargs)
 
 
@@ -207,6 +222,7 @@ def sensor_to_image(
     sensor: str,
     data: Any,
     output: Optional[str] = None,
+    backend: Optional[str] = None,
     **kwargs: Any,
 ):
     """Convert sensor data to an image using the registered converter.
@@ -215,6 +231,8 @@ def sensor_to_image(
         sensor: Sensor name or alias.
         data: Dataset or local path accepted by the image converter.
         output: Optional output image path.
+        backend: Optional I/O backend (``"terrio"`` or ``"legacy"``). Defaults to
+            the active backend from :func:`get_io_backend`.
         **kwargs: Additional image converter keyword arguments.
 
     Returns:
@@ -226,6 +244,8 @@ def sensor_to_image(
     handler = get_sensor(sensor)
     if handler.to_image is None:
         raise NotImplementedError(f"{handler.name} has no registered image converter.")
+    if backend is not None:
+        kwargs["backend"] = resolve_backend(backend)
     return handler.to_image(data, output=output, **kwargs)
 
 
@@ -234,6 +254,7 @@ def extract_sensor(
     data: Any,
     lat: float,
     lon: float,
+    backend: Optional[str] = None,
     **kwargs: Any,
 ) -> xr.DataArray:
     """Extract a point spectrum using the registered extractor.
@@ -243,6 +264,8 @@ def extract_sensor(
         data: Dataset or local path accepted by the sensor reader.
         lat: Latitude of the point to extract.
         lon: Longitude of the point to extract.
+        backend: Optional I/O backend (``"terrio"`` or ``"legacy"``) when ``data``
+            is a file path.
         **kwargs: Additional extractor keyword arguments.
 
     Returns:
@@ -255,7 +278,7 @@ def extract_sensor(
     if handler.extract is None:
         raise NotImplementedError(f"{handler.name} has no registered extractor.")
     if isinstance(data, (str, bytes, os.PathLike)):
-        data = read_sensor(sensor, data)
+        data = read_sensor(sensor, data, backend=backend)
     return handler.extract(data, lat, lon, **kwargs)
 
 
@@ -466,12 +489,16 @@ __all__ = [
     "SensorHandler",
     "download_sensor",
     "extract_sensor",
+    "get_io_backend",
     "get_sensor",
+    "has_terrio",
     "list_sensors",
     "qgis_data_types",
     "read_sensor",
     "registry_as_dict",
     "register_sensor",
+    "resolve_backend",
     "search_sensor",
     "sensor_to_image",
+    "set_io_backend",
 ]

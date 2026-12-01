@@ -6,20 +6,26 @@
 This Module has the functions related to working with a Wyvern dataset.
 """
 
+import os
 from typing import Optional, Union
 
-import pandas as pd
-import rioxarray
 import xarray as xr
 
 from .common import convert_coords
+from .io_backend import (
+    cube_to_xarray,
+    export_to_image,
+    get_crs,
+    resolve_backend,
+)
 
 
 def read_wyvern(
-    filepath: str,
+    filepath: Union[str, os.PathLike],
     wavelengths: Optional[Union[list, tuple]] = None,
     method: Optional[str] = "nearest",
     wavelength_list: Optional[list] = None,
+    backend: Optional[str] = None,
     **kwargs,
 ) -> xr.Dataset:
     """
@@ -34,15 +40,38 @@ def read_wyvern(
         wavelength_list (list, optional): The list of wavelengths to use. If
             None, the wavelengths will be inferred from the dataset attributes.
             Defaults to None.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
         **kwargs: Additional keyword arguments to pass to the `sel` method when
             wavelengths is not None.
 
     Returns:
         xr.Dataset: An xarray Dataset containing the Wyvern data.
     """
+    active = resolve_backend(backend)
+    if active == "terrio":
+        from terrio import hyperspectral as hs
+
+        cube = hs.open_hyperspectral(
+            filepath,
+            sensor="wyvern",
+            wavelengths=(
+                [float(w) for w in wavelength_list]
+                if wavelength_list is not None
+                else None
+            ),
+        )
+        dataset = cube_to_xarray(cube, dims="yxw", lazy=True)
+        if wavelength_list is not None:
+            dataset = dataset.assign_coords(wavelength=list(wavelength_list))
+        if wavelengths is not None:
+            dataset = dataset.sel(wavelength=wavelengths, method=method, **kwargs)
+        return dataset
+
+    import rioxarray  # noqa: F401 -- registers .rio accessor
 
     if wavelength_list is None:
-        wavelength_list = get_wyvern_wavelengths(filepath)
+        wavelength_list = get_wyvern_wavelengths(filepath, backend="legacy")
 
     dataset = xr.open_dataset(filepath)
     dataset = dataset.rename(
@@ -59,14 +88,15 @@ def read_wyvern(
 
 
 def wyvern_to_image(
-    dataset: Union[xr.Dataset, str],
+    dataset: Union[xr.Dataset, str, os.PathLike],
     wavelengths: Union[list, tuple] = None,
     method: Optional[str] = "nearest",
     output: Optional[str] = None,
+    backend: Optional[str] = None,
     **kwargs,
 ):
     """
-    Converts an Wyvern dataset to an image.
+    Converts a Wyvern dataset to an image.
 
     Args:
         dataset (xarray.Dataset or str): The dataset containing the Wyvern data
@@ -76,22 +106,25 @@ def wyvern_to_image(
         method (str, optional): The method to use for data interpolation.
             Defaults to "nearest".
         output (str, optional): The file path where the image will be saved. If
-            None, the image will be returned as a PIL Image object. Defaults to None.
-        **kwargs: Additional keyword arguments to be passed to
-            `leafmap.array_to_image`.
+            None, the image will be returned as an in-memory raster object. Defaults to None.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
+        **kwargs: Additional keyword arguments to be passed to the raster writer
+            or `leafmap.array_to_image`.
 
     Returns:
-        rasterio.Dataset or None: The image converted from the dataset. If
-            `output` is provided, the image will be saved to the specified file
-            and the function will return None.
+        rasterio.Dataset, terrio.Raster, str, or None: The image converted from
+            the dataset or the output file path.
     """
     import numpy as np
-    from leafmap import array_to_image
 
-    if isinstance(dataset, str):
-        dataset = read_wyvern(dataset, method=method)
+    active = resolve_backend(backend)
 
-    if wavelengths is not None:
+    if isinstance(dataset, (str, os.PathLike)):
+        dataset = read_wyvern(
+            dataset, wavelengths=wavelengths, method=method, backend=active
+        )
+    elif wavelengths is not None:
         dataset = dataset.sel(wavelength=wavelengths, method=method)
 
     # Handle nodata values and data type conversion
@@ -106,23 +139,23 @@ def wyvern_to_image(
     # Check if nodata requires float32 (negative values or NaN)
     requires_float32 = False
     if nodata is not None:
-        # Check for NaN
         if isinstance(nodata, float) and np.isnan(nodata):
             requires_float32 = True
-        # Check for negative values
         elif nodata < 0:
             requires_float32 = True
 
-    # If nodata requires float32, we must use float32 to represent it
-    # This prevents array_to_image from auto-converting to uint16 which can't hold negative/NaN values
     if requires_float32:
-        # Convert unsigned integer types to float32
         if reflectance.dtype == np.uint16 or reflectance.dtype == np.uint8:
             reflectance = reflectance.astype(np.float32)
-        # Always specify dtype='float32' to prevent auto-conversion to uint16
         kwargs["dtype"] = "float32"
 
-    return array_to_image(reflectance, output=output, transpose=False, **kwargs)
+    return export_to_image(
+        reflectance,
+        output=output,
+        backend=active,
+        transpose=False,
+        **kwargs,
+    )
 
 
 def extract_wyvern(ds: xr.Dataset, lat: float, lon: float) -> xr.DataArray:
@@ -138,7 +171,7 @@ def extract_wyvern(ds: xr.Dataset, lat: float, lon: float) -> xr.DataArray:
         xarray.DataArray: The extracted data.
     """
 
-    crs = ds.attrs["crs"]
+    crs = get_crs(ds) or ds.attrs["crs"]
 
     x, y = convert_coords([[lat, lon]], "epsg:4326", crs)[0]
 
@@ -190,7 +223,8 @@ def filter_wyvern(
         coords = [[min_lat, min_lon]]
     else:
         coords = [[min_lat, min_lon], [max_lat, max_lon]]
-    coords = convert_coords(coords, "epsg:4326", dataset.rio.crs.to_string())
+    crs = get_crs(dataset) or dataset.attrs["crs"]
+    coords = convert_coords(coords, "epsg:4326", crs)
 
     if len(coords) == 1:
         x, y = coords[0]
@@ -210,16 +244,36 @@ def filter_wyvern(
         return da
 
 
-def get_wyvern_wavelengths(filepath):
+def get_wyvern_wavelengths(
+    filepath: Union[str, os.PathLike],
+    backend: Optional[str] = None,
+):
     """
     Gets the wavelengths of a Wyvern dataset.
 
     Args:
         filepath (str): The path to the Wyvern dataset.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
 
     Returns:
         list: The wavelengths of the Wyvern dataset.
     """
+    active = resolve_backend(backend)
+    if active == "terrio":
+        from terrio import hyperspectral as hs
+
+        cube = hs.open_hyperspectral(filepath, sensor="wyvern")
+        if cube.wavelengths_nm:
+            return [
+                int(round(w)) if float(w).is_integer() else float(w)
+                for w in cube.wavelengths_nm
+            ]
+        return list(range(1, cube.bands + 1))
+
+    import pandas as pd
+    import rioxarray
+
     da = rioxarray.open_rasterio(filepath)
     if "long_name" in da.attrs and isinstance(da.attrs["long_name"], list):
         all_wavelengths = [int(i.split("_")[1]) for i in da.attrs["long_name"]]

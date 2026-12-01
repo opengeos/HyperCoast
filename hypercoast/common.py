@@ -895,10 +895,36 @@ def open_dataset(
         >>> dataset = open_dataset('path/to/dataset.zarr', engine='zarr', chunks={'time': 10})
     """
 
+    from .io_backend import has_terrio, open_multidim_dataset, resolve_backend
+
+    if engine is None and resolve_backend(None) == "terrio" and has_terrio():
+        group = kwargs.get("group")
+        if not chunks and set(kwargs.keys()) <= {
+            "group",
+            "mask_and_scale",
+            "decode_coords",
+        }:
+            try:
+                return open_multidim_dataset(
+                    filename,
+                    group=group,
+                    mask_and_scale=kwargs.get("mask_and_scale", True),
+                    decode_coords=kwargs.get("decode_coords", "all"),
+                )
+            except Exception:
+                pass
+
     try:
         dataset = xr.open_dataset(filename, engine=engine, chunks=chunks, **kwargs)
-    except OSError:
-        dataset = xr.open_dataset(filename, engine="h5netcdf", chunks=chunks, **kwargs)
+    except (OSError, ValueError):
+        if has_terrio() and engine is None:
+            dataset = xr.open_dataset(
+                filename, engine="terrio", chunks=chunks, **kwargs
+            )
+        else:
+            dataset = xr.open_dataset(
+                filename, engine="h5netcdf", chunks=chunks, **kwargs
+            )
 
     return dataset
 
@@ -952,7 +978,9 @@ def extract_spectral(
         xarray.DataArray: The extracted data.
     """
 
-    crs = ds.rio.crs
+    from .io_backend import get_crs
+
+    crs = get_crs(ds) or ds.rio.crs
 
     x, y = convert_coords([[lat, lon]], "epsg:4326", crs)[0]
 
@@ -1175,7 +1203,7 @@ def run_acolite(
         )
 
 
-def pca(input_file, output_file, n_components=3, **kwargs):
+def pca(input_file, output_file, n_components=3, backend=None, **kwargs):
     """
     Performs Principal Component Analysis (PCA) on a dataset.
 
@@ -1183,6 +1211,7 @@ def pca(input_file, output_file, n_components=3, **kwargs):
         input_file (str): The input file containing the data to analyze.
         output_file (str): The output file to save the PCA results.
         n_components (int, optional): The number of principal components to compute. Defaults to 3.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
         **kwargs: Additional keyword arguments to pass to the scikit-learn PCA function.
             For more info, see https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.PCA.html.
 
@@ -1190,39 +1219,44 @@ def pca(input_file, output_file, n_components=3, **kwargs):
         None: This function does not return a value. It saves the PCA results to the output file.
     """
 
-    import rasterio
+    import numpy as np
     from sklearn.decomposition import PCA
 
-    # Function to load the GeoTIFF image
-    def load_geotiff(file_path):
-        with rasterio.open(file_path) as src:
-            image = src.read()
-            profile = src.profile
-        return image, profile
+    from .io_backend import resolve_backend
 
-    # Function to perform PCA
-    def perform_pca(image, n_components=3, **kwargs):
-        # Reshape the image to [n_bands, n_pixels]
-        n_bands, width, height = image.shape
-        image_reshaped = image.reshape(n_bands, width * height).T
-
-        # Perform PCA
-        model = PCA(n_components=n_components, **kwargs)
+    def perform_pca(image, n_components=3, **pca_kwargs):
+        n_bands, height, width = image.shape
+        image_reshaped = image.reshape(n_bands, height * width).T
+        model = PCA(n_components=n_components, **pca_kwargs)
         principal_components = model.fit_transform(image_reshaped)
+        return principal_components.T.reshape(n_components, height, width)
 
-        # Reshape the principal components back to image dimensions
-        pca_image = principal_components.T.reshape(n_components, width, height)
-        return pca_image
+    if resolve_backend(backend) == "terrio":
+        import terrio
 
-    # Function to save the PCA-transformed image
-    def save_geotiff(file_path, image, profile):
-        profile.update(count=image.shape[0])
-        with rasterio.open(file_path, "w", **profile) as dst:
-            dst.write(image)
+        src = terrio.open_raster(str(input_file))
+        image = np.asarray(src.read())
+        pca_image = np.ascontiguousarray(
+            perform_pca(image, n_components, **kwargs).astype(np.float32)
+        )
+        terrio.Raster.from_array(
+            pca_image,
+            transform=src.transform,
+            crs=src.crs,
+            nodata=src.nodata,
+        ).write(str(output_file))
+        return
 
-    image, profile = load_geotiff(input_file)
+    import rasterio
+
+    with rasterio.open(input_file) as src:
+        image = src.read()
+        profile = src.profile
+
     pca_image = perform_pca(image, n_components, **kwargs)
-    save_geotiff(output_file, pca_image, profile)
+    profile.update(count=pca_image.shape[0])
+    with rasterio.open(output_file, "w", **profile) as dst:
+        dst.write(pca_image)
 
 
 def show_field_data(

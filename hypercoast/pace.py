@@ -17,6 +17,75 @@ import matplotlib.pyplot as plt
 import xarray as xr
 
 from .common import extract_date_from_filename
+from .io_backend import (
+    attach_spatial_metadata,
+    export_to_image,
+    open_multidim_dataset,
+    resolve_backend,
+    write_array_with_terrio,
+)
+
+
+def _use_terrio_pace(backend: Optional[str], engine: Optional[str]) -> bool:
+    """Decide whether a PACE reader should use the terrio backend."""
+    if backend is not None:
+        return resolve_backend(backend) == "terrio"
+    if engine is not None:
+        return engine == "terrio"
+    return resolve_backend(None) == "terrio"
+
+
+def _normalize_pace_groups(
+    nav: xr.Dataset,
+    geo: xr.Dataset,
+    band_params: Optional[xr.Dataset] = None,
+) -> Tuple[xr.Dataset, xr.Dataset, Optional[xr.Dataset]]:
+    """Normalize synthetic unnamed HDF5 dimensions on PACE groups if needed."""
+    if "number_of_lines" not in nav.dims and "latitude" in nav:
+        new_nav = {}
+        for name, var in nav.variables.items():
+            if var.ndim == 2:
+                new_nav[name] = (
+                    ("number_of_lines", "pixels_per_line"),
+                    var.values,
+                    var.attrs,
+                )
+            else:
+                new_nav[name] = var
+        nav = xr.Dataset(new_nav, attrs=nav.attrs)
+
+    if "number_of_lines" not in geo.dims and geo.data_vars:
+        new_geo = {}
+        for name, var in geo.variables.items():
+            if var.ndim == 3:
+                new_geo[name] = (
+                    ("number_of_lines", "pixels_per_line", "wavelength_3d"),
+                    var.values,
+                    var.attrs,
+                )
+            elif var.ndim == 2:
+                new_geo[name] = (
+                    ("number_of_lines", "pixels_per_line"),
+                    var.values,
+                    var.attrs,
+                )
+            else:
+                new_geo[name] = var
+        geo = xr.Dataset(new_geo, attrs=geo.attrs)
+
+    if band_params is not None and "wavelength_3d" in band_params.variables:
+        wl_var = band_params["wavelength_3d"]
+        if wl_var.dims != ("wavelength_3d",):
+            band_params = xr.Dataset(
+                coords={
+                    "wavelength_3d": (("wavelength_3d",), wl_var.values, wl_var.attrs)
+                },
+                attrs=band_params.attrs,
+            )
+        elif "wavelength_3d" not in band_params.coords:
+            band_params = band_params.set_coords("wavelength_3d")
+
+    return nav, geo, band_params
 
 
 def read_pace(
@@ -24,7 +93,8 @@ def read_pace(
     wavelengths: Union[ArrayLike, None] = None,
     products: Union[ArrayLike, None] = None,
     method: str = "nearest",
-    engine: str = "h5netcdf",
+    engine: Optional[str] = None,
+    backend: Optional[str] = None,
     **kwargs,
 ) -> xr.Dataset:
     """
@@ -35,23 +105,35 @@ def read_pace(
         wavelengths (array-like, optional): Specific wavelengths to select. If None, all wavelengths are selected.
         products (array-like, optional): Specific data products or variables to select. If None, all products are selected.
         method (str, optional): Method to use for selection when wavelengths is not None. Defaults to "nearest".
+        engine (str, optional): Explicit xarray engine (e.g. ``"h5netcdf"``). If None, uses the active HyperCoast backend.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
         **kwargs: Additional keyword arguments to pass to the xarray `sel` method when wavelengths is not None.
 
     Returns:
         xr.Dataset: An xarray Dataset containing the PACE data.
     """
-
-    # Import nav group as base dataset.
-    dataset = xr.open_dataset(filepath, group="navigation_data", engine=engine)
-    dataset = dataset.set_coords(["latitude", "longitude"])
-
-    # Import geophysical data products.
-    product = xr.open_dataset(filepath, group="geophysical_data", engine=engine)
-
-    # Import sensor band parameters.
-    band_params = xr.open_dataset(
-        filepath, group="sensor_band_parameters", engine=engine
-    )
+    if _use_terrio_pace(backend, engine):
+        dataset = open_multidim_dataset(filepath, group="navigation_data")
+        product = open_multidim_dataset(filepath, group="geophysical_data")
+        try:
+            band_params = open_multidim_dataset(
+                filepath, group="sensor_band_parameters"
+            )
+        except KeyError:
+            band_params = xr.Dataset()
+        dataset, product, band_params = _normalize_pace_groups(
+            dataset, product, band_params
+        )
+        dataset = dataset.set_coords(["latitude", "longitude"])
+    else:
+        eng = engine or "h5netcdf"
+        dataset = xr.open_dataset(filepath, group="navigation_data", engine=eng)
+        dataset = dataset.set_coords(["latitude", "longitude"])
+        product = xr.open_dataset(filepath, group="geophysical_data", engine=eng)
+        band_params = xr.open_dataset(
+            filepath, group="sensor_band_parameters", engine=eng
+        )
 
     # Merge datasets and rename dimensions/coordinates.
     dataset = xr.merge([dataset, product], join="outer", combine_attrs="drop_conflicts")
@@ -65,7 +147,11 @@ def read_pace(
     dataset = dataset.rename(rename_dict)
 
     # Set wavelength values from band parameters if available
-    if "wavelength_3d" in band_params.coords and "wavelength" in dataset.dims:
+    if (
+        band_params is not None
+        and "wavelength_3d" in band_params.coords
+        and "wavelength" in dataset.dims
+    ):
         dataset = dataset.assign_coords(
             wavelength=band_params.coords["wavelength_3d"].values
         )
@@ -81,29 +167,42 @@ def read_pace(
     return dataset
 
 
-def read_pace_aop(filepath, engine="h5netcdf", **kwargs):
+def read_pace_aop(
+    filepath: Union[str, os.PathLike],
+    engine: Optional[str] = None,
+    backend: Optional[str] = None,
+    **kwargs,
+):
     """
     Reads PACE data from a given file and returns an xarray Dataset.
 
     Args:
         filepath (str): Path to the file to read.
-        wavelengths (array-like, optional): Specific wavelengths to select. If None, all wavelengths are selected.
-        method (str, optional): Method to use for selection when wavelengths is not None. Defaults to "nearest".
-        **kwargs: Additional keyword arguments to pass to the `sel` method when wavelengths is not None.
+        engine (str, optional): Explicit xarray engine. If None, uses the active HyperCoast backend.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+        **kwargs: Additional keyword arguments to pass to `xr.open_dataset` (legacy backend).
 
     Returns:
         xr.Dataset: An xarray Dataset containing the PACE data.
     """
+    if _use_terrio_pace(backend, engine):
+        geo = open_multidim_dataset(filepath, group="geophysical_data")
+        wvl = open_multidim_dataset(filepath, group="sensor_band_parameters")
+        dataset = open_multidim_dataset(filepath, group="navigation_data")
+        dataset, geo, wvl = _normalize_pace_groups(dataset, geo, wvl)
+        rrs = geo["Rrs"]
+    else:
+        eng = engine or "h5netcdf"
+        rrs = xr.open_dataset(filepath, engine=eng, group="geophysical_data", **kwargs)[
+            "Rrs"
+        ]
+        wvl = xr.open_dataset(
+            filepath, engine=eng, group="sensor_band_parameters", **kwargs
+        )
+        dataset = xr.open_dataset(
+            filepath, engine=eng, group="navigation_data", **kwargs
+        )
 
-    rrs = xr.open_dataset(filepath, engine=engine, group="geophysical_data", **kwargs)[
-        "Rrs"
-    ]
-    wvl = xr.open_dataset(
-        filepath, engine=engine, group="sensor_band_parameters", **kwargs
-    )
-    dataset = xr.open_dataset(
-        filepath, engine=engine, group="navigation_data", **kwargs
-    )
     dataset = dataset.set_coords(("longitude", "latitude"))
     if "pixel_control_points" in dataset.dims:
         dataset = dataset.rename({"pixel_control_points": "pixels_per_line"})
@@ -114,15 +213,16 @@ def read_pace_aop(filepath, engine="h5netcdf", **kwargs):
 
 
 def read_pace_bgc(
-    filepath: str,
+    filepath: Union[str, os.PathLike],
     variable: Optional[str] = None,
-    engine: str = "h5netcdf",
+    engine: Optional[str] = None,
+    backend: Optional[str] = None,
     **kwargs: Any,
 ) -> xr.Dataset:
     """
     Reads PACE BGC data from a specified file and returns an xarray Dataset.
 
-    This function opens a dataset from a file using the specified engine,
+    This function opens a dataset from a file using the specified backend/engine,
     optionally selects a single variable, merges geophysical and navigation data,
     sets appropriate coordinates, and renames dimensions for easier use.
 
@@ -130,24 +230,30 @@ def read_pace_bgc(
         filepath (str): The path to the file containing the PACE BGC data.
         variable (Optional[str], optional): The specific variable to extract
             from the geophysical_data group. If None, all variables are read. Defaults to None.
-        engine (str, optional): The engine to use for reading the file. Defaults to "h5netcdf".
-        **kwargs (Any): Additional keyword arguments to pass to `xr.open_dataset`.
+        engine (str, optional): Explicit xarray engine. If None, uses the active HyperCoast backend.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+        **kwargs (Any): Additional keyword arguments to pass to `xr.open_dataset` (legacy backend).
 
     Returns:
         xr.Dataset: An xarray Dataset containing the requested PACE BGC data,
         with merged geophysical and navigation data, set coordinates, and renamed dimensions.
-
-    Example:
-        >>> dataset = read_pace_bgc("path/to/your/datafile.h5", variable="chlor_a")
-        >>> print(dataset)
     """
+    if _use_terrio_pace(backend, engine):
+        geo = open_multidim_dataset(filepath, group="geophysical_data")
+        dataset = open_multidim_dataset(filepath, group="navigation_data")
+        dataset, geo, _ = _normalize_pace_groups(dataset, geo)
+        ds = geo[variable] if variable is not None else geo
+        attrs = open_multidim_dataset(filepath).attrs
+    else:
+        eng = engine or "h5netcdf"
+        ds = xr.open_dataset(filepath, engine=eng, group="geophysical_data", **kwargs)
+        if variable is not None:
+            ds = ds[variable]
+        dataset = xr.open_dataset(
+            filepath, engine=eng, group="navigation_data", **kwargs
+        )
+        attrs = xr.open_dataset(filepath, engine=eng, **kwargs).attrs
 
-    ds = xr.open_dataset(filepath, engine=engine, group="geophysical_data", **kwargs)
-    if variable is not None:
-        ds = ds[variable]
-    dataset = xr.open_dataset(
-        filepath, engine=engine, group="navigation_data", **kwargs
-    )
     dataset = dataset.set_coords(("longitude", "latitude"))
     if "pixel_control_points" in dataset.dims:
         dataset = dataset.rename({"pixel_control_points": "pixels_per_line"})
@@ -158,14 +264,16 @@ def read_pace_bgc(
             "pixels_per_line": "longitude",
         }
     )
-    attrs = xr.open_dataset(filepath, engine=engine, **kwargs).attrs
     dataset.attrs.update(attrs)
 
     return dataset
 
 
 def read_pace_chla(
-    filepaths: Union[str, List[str]], engine: str = "h5netcdf", **kwargs
+    filepaths: Union[str, List[str]],
+    engine: Optional[str] = None,
+    backend: Optional[str] = None,
+    **kwargs,
 ) -> xr.DataArray:
     """
     Reads chlorophyll-a data from PACE files and applies a logarithmic transformation.
@@ -176,43 +284,48 @@ def read_pace_chla(
 
     Args:
         filepaths: A string or a list of strings containing the file path(s) to the PACE chlorophyll-a data files.
-        engine: The backend engine to use for reading files. Defaults to "h5netcdf".
-        **kwargs: Additional keyword arguments to pass to `xr.open_dataset` or `xr.open_mfdataset`.
+        engine: Explicit xarray backend engine. If None, uses the active HyperCoast backend.
+        backend: I/O backend to use (``"terrio"`` or ``"legacy"``).
+        **kwargs: Additional keyword arguments to pass to `xr.open_mfdataset` (legacy backend).
 
     Returns:
         An xarray DataArray containing the logarithmically transformed chlorophyll-a data with updated attributes.
-
-    Examples:
-        Read chlorophyll-a data from a single file:
-        >>> chla_data = read_pace_chla('path/to/single/file.nc')
-
-        Read and combine chlorophyll-a data from multiple files:
-        >>> chla_data = read_pace_chla(['path/to/file1.nc', 'path/to/file2.nc'], combine='by_coords')
     """
 
     import glob
-    import os
 
     date = None
-    if isinstance(filepaths, str) and os.path.isfile(filepaths):
-        filepaths = [filepaths]
-    if "combine" not in kwargs:
-        kwargs["combine"] = "nested"
-    if "concat_dim" not in kwargs:
-        kwargs["concat_dim"] = "date"
-    dataset = xr.open_mfdataset(filepaths, engine=engine, **kwargs)
-    if not isinstance(filepaths, list):
-        filepaths = glob.glob(filepaths)
-        filepaths.sort()
+    if isinstance(filepaths, (str, os.PathLike)):
+        fp_str = os.fspath(filepaths)
+        if os.path.isfile(fp_str):
+            resolved_paths = [fp_str]
+        else:
+            resolved_paths = sorted(glob.glob(fp_str))
+    else:
+        resolved_paths = [os.fspath(f) for f in filepaths]
 
-    dates = [extract_date_from_filename(f) for f in filepaths]
+    concat_dim = kwargs.get("concat_dim", "date")
+
+    if _use_terrio_pace(backend, engine):
+        datasets = [open_multidim_dataset(f) for f in resolved_paths]
+        dataset = xr.concat(datasets, dim=concat_dim)
+    else:
+        eng = engine or "h5netcdf"
+        if "combine" not in kwargs:
+            kwargs["combine"] = "nested"
+        if "concat_dim" not in kwargs:
+            kwargs["concat_dim"] = "date"
+        dataset = xr.open_mfdataset(resolved_paths, engine=eng, **kwargs)
+
+    dates = [extract_date_from_filename(f) for f in resolved_paths]
     date = [timestamp.strftime("%Y-%m-%d") for timestamp in dates]
     dataset = dataset.assign_coords(date=("date", date))
 
     chla = np.log10(dataset["chlor_a"])
+    units = dataset["chlor_a"].attrs.get("units", "mg m^-3")
     chla.attrs.update(
         {
-            "units": f'lg({dataset["chlor_a"].attrs["units"]})',
+            "units": f"lg({units})",
         }
     )
 
@@ -221,7 +334,9 @@ def read_pace_chla(
 
     chla = chla.transpose("lat", "lon", "date")
 
-    chla.rio.write_crs("EPSG:4326", inplace=True)
+    attach_spatial_metadata(
+        chla, crs="EPSG:4326", x_dim="lon", y_dim="lat", set_crs_attr=False
+    )
 
     return chla
 
@@ -602,7 +717,13 @@ def grid_pace(dataset, wavelengths=None, method="nearest", **kwargs):
         **kwargs,
     )
 
-    dataset2["Rrs"].rio.write_crs("EPSG:4326", inplace=True)
+    attach_spatial_metadata(
+        dataset2["Rrs"],
+        crs="EPSG:4326",
+        x_dim="longitude",
+        y_dim="latitude",
+        set_crs_attr=False,
+    )
 
     return dataset2
 
@@ -663,32 +784,49 @@ def grid_pace_bgc(
         **kwargs,
     )
 
-    dataset2 = dataset2[variable].rio.write_crs("EPSG:4326")
+    dataset2 = dataset2[variable]
+    attach_spatial_metadata(
+        dataset2,
+        crs="EPSG:4326",
+        x_dim="longitude",
+        y_dim="latitude",
+        set_crs_attr=False,
+    )
 
     return dataset2
 
 
 def pace_to_image(
-    dataset, wavelengths=None, method="nearest", gridded=False, output=None, **kwargs
+    dataset,
+    wavelengths=None,
+    method="nearest",
+    gridded=False,
+    output=None,
+    backend=None,
+    **kwargs,
 ):
     """
-    Converts an PACE dataset to an image.
+    Converts a PACE dataset to an image.
 
     Args:
-        dataset (xarray.Dataset or str): The dataset containing the EMIT data or the file path to the dataset.
+        dataset (xarray.Dataset or str): The dataset containing the PACE data or the file path to the dataset.
         wavelengths (array-like, optional): The specific wavelengths to select. If None, all wavelengths are selected. Defaults to None.
         method (str, optional): The method to use for data interpolation. Defaults to "nearest".
         gridded (bool, optional): Whether the dataset is a gridded dataset. Defaults to False,
-        output (str, optional): The file path where the image will be saved. If None, the image will be returned as a PIL Image object. Defaults to None.
-        **kwargs: Additional keyword arguments to be passed to `leafmap.array_to_image`.
+        output (str, optional): The file path where the image will be saved. If None, the image will be returned as an in-memory raster object. Defaults to None.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
+        **kwargs: Additional keyword arguments to be passed to the raster writer or `leafmap.array_to_image`.
 
     Returns:
-        rasterio.Dataset or None: The image converted from the dataset. If `output` is provided, the image will be saved to the specified file and the function will return None.
+        rasterio.Dataset, terrio.Raster, str, or None: The image converted from the dataset or the output path.
     """
-    from leafmap import array_to_image
+    active = resolve_backend(backend)
 
-    if isinstance(dataset, str):
-        dataset = read_pace(dataset, wavelengths=wavelengths, method="nearest")
+    if isinstance(dataset, (str, os.PathLike)):
+        dataset = read_pace(
+            dataset, wavelengths=wavelengths, method="nearest", backend=active
+        )
 
     if wavelengths is not None:
         dataset = dataset.sel(wavelength=wavelengths, method="nearest")
@@ -698,29 +836,52 @@ def pace_to_image(
     else:
         grid = dataset
     data = grid["Rrs"]
-    data.rio.write_crs("EPSG:4326", inplace=True)
+    attach_spatial_metadata(
+        data, crs="EPSG:4326", x_dim="longitude", y_dim="latitude", set_crs_attr=False
+    )
 
-    return array_to_image(data, transpose=False, output=output, **kwargs)
+    return export_to_image(
+        data, output=output, backend=active, transpose=False, **kwargs
+    )
 
 
-def pace_chla_to_image(data, output=None, **kwargs):
+def pace_chla_to_image(data, output=None, backend=None, **kwargs):
     """
     Converts PACE chlorophyll-a data to an image.
 
     Args:
         data (xr.DataArray or str): The chlorophyll-a data or the file path to the data.
-        output (str, optional): The file path where the image will be saved. If None, the image will be returned as a PIL Image object. Defaults to None.
-        **kwargs: Additional keyword arguments to be passed to `leafmap.array_to_image`.
+        output (str, optional): The file path where the image will be saved. If None, the image will be returned as an in-memory raster object. Defaults to None.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
+        **kwargs: Additional keyword arguments to be passed to the raster writer or `leafmap.array_to_image`.
 
     Returns:
-        rasterio.Dataset or None: The image converted from the data. If `output` is provided, the image will be saved to the specified file and the function will return None.
+        rasterio.Dataset, terrio.Raster, or str: The image converted from the data.
     """
-    from leafmap import array_to_image, image_to_geotiff
+    active = resolve_backend(backend)
 
-    if isinstance(data, str):
-        data = read_pace_chla(data)
+    if isinstance(data, (str, os.PathLike)):
+        data = read_pace_chla(data, backend=active)
     elif not isinstance(data, xr.DataArray):
         raise ValueError("data must be an xarray DataArray")
+
+    if active == "terrio":
+        if output is not None:
+            write_array_with_terrio(
+                data, output, dtype="float32", transpose=False, **kwargs
+            )
+            try:
+                return export_to_image(
+                    data, output=None, backend=active, transpose=False, **kwargs
+                )
+            except Exception:
+                return str(output)
+        return export_to_image(
+            data, output=None, backend=active, transpose=False, **kwargs
+        )
+
+    from leafmap import array_to_image, image_to_geotiff
 
     image = array_to_image(data, transpose=False, output=None, **kwargs)
 

@@ -29,20 +29,29 @@ hypercoast = "hypercoast.cli:main"
 all = [
     "HyperCoast[cloud]",
     "HyperCoast[docs]",
+    "HyperCoast[legacy]",
     "HyperCoast[ml]",
     "HyperCoast[qgis]",
     "HyperCoast[viz]",
 ]
 
 core = [
-    "h5netcdf",
-    "h5py",
-    "netcdf4",
+    "affine",
     "numpy",
     "pandas",
     "requests",
     "scipy",
+    "terrio>=0.11.0",
     "xarray",
+]
+
+legacy = [
+    "h5netcdf",
+    "h5py",
+    "netcdf4",
+    "rasterio",
+    "rioxarray",
+    "s3fs",
 ]
 
 viz = [
@@ -54,7 +63,6 @@ viz = [
     "mapclassify",
     "openpyxl",
     "pyvista[jupyter]",
-    "rioxarray",
     "scikit-learn",
     "seaborn",
 ]
@@ -69,7 +77,6 @@ qgis = [
     "HyperCoast[core]",
     "PyQt6",
     "PyQt6-QScintilla",
-    "rasterio",
 ]
 
 ml = ["torch", "seaborn", "pytorch-lightning"]

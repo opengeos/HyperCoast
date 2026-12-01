@@ -6,19 +6,25 @@
 This Module has the functions related to working with a DESIS dataset.
 """
 
+import os
 from typing import Optional, Union
 
-import pandas as pd
-import rioxarray  # noqa: F401 -- registers .rio accessor
 import xarray as xr
 
 from .common import convert_coords
+from .io_backend import (
+    cube_to_xarray,
+    export_to_image,
+    get_crs,
+    resolve_backend,
+)
 
 
 def read_desis(
-    filepath: str,
+    filepath: Union[str, os.PathLike],
     wavelengths: Optional[Union[list, tuple]] = None,
     method: Optional[str] = "nearest",
+    backend: Optional[str] = None,
     **kwargs,
 ) -> xr.Dataset:
     """
@@ -30,12 +36,26 @@ def read_desis(
             None, all wavelengths are selected.
         method (str, optional): Method to use for selection when wavelengths is not
             None. Defaults to "nearest".
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
         **kwargs: Additional keyword arguments to pass to the `sel` method when
-            bands is not None.
+            wavelengths is not None.
 
     Returns:
         xr.Dataset: An xarray Dataset containing the DESIS data.
     """
+    active = resolve_backend(backend)
+    if active == "terrio":
+        from terrio import hyperspectral as hs
+
+        cube = hs.open_hyperspectral(filepath, sensor="desis")
+        dataset = cube_to_xarray(cube, dims="yxw", lazy=True)
+        if wavelengths is not None:
+            dataset = dataset.sel(wavelength=wavelengths, method=method, **kwargs)
+        return dataset
+
+    import pandas as pd
+    import rioxarray  # noqa: F401 -- registers .rio accessor
 
     url = "https://github.com/opengeos/datasets/releases/download/hypercoast/desis_wavelengths.csv"
     df = pd.read_csv(url)
@@ -54,14 +74,15 @@ def read_desis(
 
 
 def desis_to_image(
-    dataset: Union[xr.Dataset, str],
+    dataset: Union[xr.Dataset, str, os.PathLike],
     wavelengths: Union[list, tuple] = None,
     method: Optional[str] = "nearest",
     output: Optional[str] = None,
+    backend: Optional[str] = None,
     **kwargs,
 ):
     """
-    Converts an DESIS dataset to an image.
+    Converts a DESIS dataset to an image.
 
     Args:
         dataset (xarray.Dataset or str): The dataset containing the DESIS data
@@ -71,25 +92,31 @@ def desis_to_image(
         method (str, optional): The method to use for data interpolation.
             Defaults to "nearest".
         output (str, optional): The file path where the image will be saved. If
-            None, the image will be returned as a PIL Image object. Defaults to None.
-        **kwargs: Additional keyword arguments to be passed to
-            `leafmap.array_to_image`.
+            None, the image will be returned as an in-memory raster object. Defaults to None.
+        backend (str, optional): I/O backend to use (``"terrio"`` or ``"legacy"``).
+            Defaults to the active HyperCoast I/O backend.
+        **kwargs: Additional keyword arguments to be passed to the raster writer
+            or `leafmap.array_to_image`.
 
     Returns:
-        rasterio.Dataset or None: The image converted from the dataset. If
-            `output` is provided, the image will be saved to the specified file
-            and the function will return None.
+        rasterio.Dataset, terrio.Raster, str, or None: The image converted from
+            the dataset or the output file path.
     """
-    from leafmap import array_to_image
+    active = resolve_backend(backend)
 
-    if isinstance(dataset, str):
-        dataset = read_desis(dataset, method=method)
-
-    if wavelengths is not None:
+    if isinstance(dataset, (str, os.PathLike)):
+        dataset = read_desis(
+            dataset, wavelengths=wavelengths, method=method, backend=active
+        )
+    elif wavelengths is not None:
         dataset = dataset.sel(wavelength=wavelengths, method=method)
 
-    return array_to_image(
-        dataset["reflectance"], output=output, transpose=False, **kwargs
+    return export_to_image(
+        dataset["reflectance"],
+        output=output,
+        backend=active,
+        transpose=False,
+        **kwargs,
     )
 
 
@@ -106,7 +133,7 @@ def extract_desis(ds: xr.Dataset, lat: float, lon: float) -> xr.DataArray:
         xarray.DataArray: The extracted data.
     """
 
-    crs = ds.attrs["crs"]
+    crs = get_crs(ds) or ds.attrs["crs"]
 
     x, y = convert_coords([[lat, lon]], "epsg:4326", crs)[0]
 
@@ -158,7 +185,8 @@ def filter_desis(
         coords = [[min_lat, min_lon]]
     else:
         coords = [[min_lat, min_lon], [max_lat, max_lon]]
-    coords = convert_coords(coords, "epsg:4326", dataset.rio.crs.to_string())
+    crs = get_crs(dataset) or dataset.attrs["crs"]
+    coords = convert_coords(coords, "epsg:4326", crs)
 
     if len(coords) == 1:
         x, y = coords[0]
