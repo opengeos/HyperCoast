@@ -91,5 +91,5 @@ def test_outdated_backend_gives_upgrade_hint(monkeypatch):
         sys.modules, "coastal_water_quality", _fake_backend(["predict_emit_chla"])
     )
 
-    with pytest.raises(ImportError, match="install --upgrade"):
+    with pytest.raises(ImportError, match="--force-reinstall"):
         emit_water_quality.predict_emit_tss("scene_L2W.nc")

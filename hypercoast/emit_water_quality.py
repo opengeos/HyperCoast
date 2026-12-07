@@ -15,7 +15,12 @@ optional dependency. Install it with:
 from importlib import import_module
 
 _BACKEND = "coastal_water_quality"
-_INSTALL = 'pip install "git+https://github.com/bingqing-liu/Coastal-Water-Quality.git"'
+_SOURCE = '"git+https://github.com/bingqing-liu/Coastal-Water-Quality.git"'
+_INSTALL = f"pip install {_SOURCE}"
+# pip keeps an installed git package whose version string is unchanged, so an
+# upgrade has to force the reinstall. --no-deps leaves torch and the other
+# dependencies alone.
+_UPGRADE = f"pip install --force-reinstall --no-deps {_SOURCE}"
 
 
 def _predict(name: str, l2w: str, output_dir: str | None):
@@ -46,7 +51,7 @@ def _predict(name: str, l2w: str, output_dir: str | None):
     if function is None:
         raise ImportError(
             f"The installed Coastal Water Quality backend does not provide {name}. "
-            f"Upgrade it with {_INSTALL.replace('install', 'install --upgrade', 1)}."
+            f"Upgrade it with {_UPGRADE}."
         )
     return function(l2w, output_dir=output_dir)
 
