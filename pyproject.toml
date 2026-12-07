@@ -82,14 +82,12 @@ qgis = [
 ml = ["torch", "seaborn", "pytorch-lightning"]
 
 docs = [
-    "mkdocs",
-    "mkdocs-git-revision-date-localized-plugin",
-    "mkdocs-git-revision-date-plugin",
-    "mkdocs-jupyter>=0.26.3",
-    "mkdocs-material>=9.1.3",
     "mkdocstrings",
-    "mkdocstrings-python-legacy",
+    "mkdocstrings-python",
+    "nbformat",
+    "pygments>=2.21.0",
     "pymdown-extensions",
+    "zensical",
 ]
 
 extra = [

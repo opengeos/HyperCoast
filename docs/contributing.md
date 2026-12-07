@@ -103,6 +103,32 @@ Ready to contribute? Here's how to set up HyperCoast for local development.
 10. Wait for the pull request to be reviewed by the maintainers.
 11. Congratulations! You've made your contribution to HyperCoast!
 
+## Previewing Documentation Locally
+
+The documentation site is built with [Zensical](https://zensical.org) (`zensical.toml`), and notebooks under `docs/examples/` and `docs/workshops/` are converted to Markdown automatically at build time via `scripts/convert_notebooks.py`.
+
+1.  Install documentation dependencies:
+
+    ```shell
+    $ pip install -r requirements_docs.txt
+    ```
+
+2.  Convert Jupyter notebooks to Markdown (the generated `.md` files in `docs/examples/` and `docs/workshops/` are gitignored and should not be committed):
+
+    ```shell
+    $ python scripts/convert_notebooks.py
+    ```
+
+3.  Serve the docs locally with live reload or run a full static build:
+
+    ```shell
+    $ zensical serve
+    # or run a full production build into ./site
+    $ zensical build
+    ```
+
+    If you edit any `.ipynb` notebook while `zensical serve` is running, re-run `python scripts/convert_notebooks.py` so the updated Markdown is regenerated.
+
 ## Contributor Agreements
 
 Before your contribution can be accepted, you will need to sign the appropriate contributor agreement. The Contributor License Agreement (CLA) assistant will walk you through the process of signing the CLA. Please follow the instructions provided by the assistant on the pull request.
