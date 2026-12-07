@@ -64,8 +64,8 @@ nav = [
     { "EMIT_TSS" = "examples/EMIT_TSS.md" },
   ] },
   { "Workshops" = [
-    "workshops/emit.md",
-    "workshops/pace.md",
+    { "emit" = "workshops/emit.md" },
+    { "pace" = "workshops/pace.md" },
   ] },
   { "API Reference" = [
     { "aviris module" = "aviris.md" },
