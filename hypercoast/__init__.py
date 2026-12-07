@@ -18,10 +18,10 @@ except ImportError:
     moe_vae = None
 
 from .emit_water_quality import (
-    predict_emit_water_quality,
+    predict_emit_acdom,
     predict_emit_chla,
     predict_emit_tss,
-    predict_emit_acdom,
+    predict_emit_water_quality,
 )
 
 __all__ = [name for name in globals() if not name.startswith("_")]
