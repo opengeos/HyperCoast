@@ -153,6 +153,7 @@ nav:
           - common module: common.md
           - desis module: desis.md
           - emit module: emit.md
+          - emit_water_quality module: emit_water_quality.md
           - hypercoast module: hypercoast.md
           - neon module: neon.md
           - pace module: pace.md
