@@ -51,7 +51,8 @@ def _predict(name: str, l2w: str, output_dir: str | None):
     if function is None:
         raise ImportError(
             f"The installed Coastal Water Quality backend does not provide {name}. "
-            f"Upgrade it with {_UPGRADE}."
+            f"Upgrade it with {_UPGRADE}, then restart Python (or the notebook "
+            "kernel) so the new version is loaded."
         )
     return function(l2w, output_dir=output_dir)
 
