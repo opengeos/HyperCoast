@@ -7,6 +7,9 @@ on:
 jobs:
     deploy:
         runs-on: ubuntu-latest
+        # Write access is needed to push the built docs to the gh-pages branch.
+        permissions:
+            contents: write
         env:
             PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
         strategy:
@@ -53,8 +56,15 @@ jobs:
               run: |
                   .venv/bin/pytest . --verbose
 
-            - name: Install mkdocs
-              run: .venv/bin/mkdocs gh-deploy --force
-              env:
-                  EARTHDATA_USERNAME: ${{ secrets.EARTHDATA_USERNAME }}
-                  EARTHDATA_PASSWORD: ${{ secrets.EARTHDATA_PASSWORD }}
+            - name: Build docs with Zensical
+              run: |
+                  uv pip install -r requirements_docs.txt
+                  .venv/bin/python scripts/convert_notebooks.py
+                  .venv/bin/zensical build
+
+            - name: Deploy to GitHub Pages
+              uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4
+              with:
+                  github_token: ${{ secrets.GITHUB_TOKEN }}
+                  publish_dir: ./site
+                  force_orphan: true

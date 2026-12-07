@@ -117,8 +117,14 @@ ENV/
 # Rope project settings
 .ropeproject
 
-# mkdocs documentation
+# Zensical documentation
 /site
+.cache/
+
+# Markdown generated from notebooks by scripts/convert_notebooks.py
+docs/examples/*.md
+!docs/examples/overview.md
+docs/workshops/*.md
 
 # mypy
 .mypy_cache/

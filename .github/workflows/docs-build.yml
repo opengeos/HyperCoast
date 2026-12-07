@@ -52,8 +52,8 @@ jobs:
               run: |
                   .venv/bin/pytest tests/ --verbose
 
-            - name: Install mkdocs
-              run: .venv/bin/mkdocs build
-              env:
-                  EARTHDATA_USERNAME: ${{ secrets.EARTHDATA_USERNAME }}
-                  EARTHDATA_PASSWORD: ${{ secrets.EARTHDATA_PASSWORD }}
+            - name: Build docs with Zensical
+              run: |
+                  uv pip install -r requirements_docs.txt
+                  .venv/bin/python scripts/convert_notebooks.py
+                  .venv/bin/zensical build
