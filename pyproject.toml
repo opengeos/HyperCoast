@@ -1,6 +1,6 @@
 [project]
 name = "HyperCoast"
-version = "0.28.0"
+version = "0.28.1"
 dynamic = [
     "dependencies",
 ]
@@ -105,7 +105,7 @@ exclude = ["docs*"]
 dependencies = {file = ["requirements.txt"]}
 
 [tool.bumpversion]
-current_version = "0.28.0"
+current_version = "0.28.1"
 commit = true
 tag = true
 

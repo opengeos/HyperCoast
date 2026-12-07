@@ -1,6 +1,17 @@
 # Changelog
 
-## v0.28.0 - Current
+## v0.28.1 - Current
+
+**What's Changed**
+
+-   Add EMIT water-quality prediction functions in [#300](https://github.com/opengeos/HyperCoast/pull/300).
+-   Switch the documentation site from MkDocs to Zensical in [#301](https://github.com/opengeos/HyperCoast/pull/301).
+-   Use notebook filenames for the Examples and Workshops menus in [#302](https://github.com/opengeos/HyperCoast/pull/302).
+-   Add a Claude code review workflow in [#299](https://github.com/opengeos/HyperCoast/pull/299).
+
+**Full Changelog**: [v0.28.0...v0.28.1](https://github.com/opengeos/HyperCoast/compare/v0.28.0...v0.28.1)
+
+## v0.28.0 - Dec 01, 2026
 
 **What's Changed**
 
