@@ -492,6 +492,57 @@ def download_pace(
     )
 
 
+def download_pace_sfrefl(
+    bbox: Optional[List[float]] = None,
+    temporal: Optional[Union[str, Tuple[str, str]]] = None,
+    count: int = 1,
+    out_dir: Optional[str] = None,
+    *,
+    granule_name: Optional[str] = None,
+    threads: int = 8,
+) -> List[str]:
+    """Search and download full PACE OCI Level-2 Surface Reflectance files.
+
+    Call `hypercoast.nasa_earth_login()` before downloading. This function
+    searches NASA's `PACE_OCI_L2_SFREFL` collection directly. It does not
+    require AOP or BGC files and does not crop granules to the search area.
+
+    Args:
+        bbox: Search extent as [west, south, east, north] in degrees.
+        temporal: Search time range, such as ("2024-08-06", "2024-08-07").
+        count: Maximum number of matching granules. Defaults to 1.
+        out_dir: Output directory. Defaults to the current working directory.
+        granule_name: Optional NASA SFREFL granule filename or wildcard.
+        threads: Number of workers for the Earthdata downloader.
+
+    Returns:
+        A list of downloaded file paths, or an empty list if no granules match.
+
+    Example:
+        >>> hypercoast.nasa_earth_login()
+        >>> paths = hypercoast.download_pace_sfrefl(
+        ...     bbox=[-98, 26.5, -82.5, 31.5],
+        ...     temporal=("2024-08-06", "2024-08-07"),
+        ...     count=2,
+        ...     out_dir="data",
+        ... )
+    """
+    filters = {"granule_name": granule_name} if granule_name is not None else {}
+    granules = search_pace(
+        bbox=bbox,
+        temporal=temporal,
+        count=count,
+        short_name="PACE_OCI_L2_SFREFL",
+        provider="OB_CLOUD",
+        **filters,
+    )
+    if not granules:
+        return []
+    return download_pace(
+        granules, out_dir=out_dir, provider="OB_CLOUD", threads=threads
+    )
+
+
 def download_emit(
     granules: List[dict],
     out_dir: Optional[str] = None,
