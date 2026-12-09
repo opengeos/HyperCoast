@@ -8,6 +8,14 @@ if TYPE_CHECKING:
     from xarray import DataArray, Dataset
 
 
+_BACKEND_INSTALL_HINT = (
+    "From the HyperCoast checkout, run "
+    '`python -m pip install -e "../Coastal-Water-Quality[pace]"` '
+    "with a PACE-enabled Coastal Water Quality checkout in the sibling directory. "
+    "See the PACE water-quality documentation for setup."
+)
+
+
 def _predict(method, aop_file, model_dir, output_dir):
     try:
         backend = import_module("coastal_water_quality")
@@ -15,13 +23,14 @@ def _predict(method, aop_file, model_dir, output_dir):
         if exc.name != "coastal_water_quality":
             raise
         raise ImportError(
-            "PACE inference requires the optional Coastal Water Quality backend."
+            "PACE inference requires the optional Coastal Water Quality backend. "
+            + _BACKEND_INSTALL_HINT
         ) from exc
     function = getattr(backend, method, None)
     if function is None:
         raise ImportError(
             f"The installed Coastal Water Quality backend does not provide {method}; "
-            "install a version with the PACE inference API."
+            + _BACKEND_INSTALL_HINT
         )
     return function(aop_file, model_dir=model_dir, output_dir=output_dir)
 
