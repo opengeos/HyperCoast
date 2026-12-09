@@ -1,3 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Bingqing Liu
+#
+# SPDX-License-Identifier: MIT
+
+"""Tests for the optional PACE water-quality prediction bridge."""
+
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -47,6 +53,7 @@ class TestPACEWaterQualityBridge(TestCase):
             with self.assertRaisesRegex(ImportError, "predict_pace_tss") as error:
                 hypercoast.predict_pace_tss("scene.nc")
         self.assertIn("PACE-enabled", str(error.exception))
+        self.assertIn("restart Python or the notebook kernel", str(error.exception))
 
     def test_inner_import_error_is_not_hidden(self):
         with patch.object(
