@@ -12,12 +12,9 @@ if TYPE_CHECKING:
     from xarray import DataArray, Dataset
 
 
-_BACKEND_INSTALL_HINT = (
-    "From the HyperCoast checkout, run "
-    '`python -m pip install -e "../Coastal-Water-Quality[pace]"` '
-    "with a PACE-enabled Coastal Water Quality checkout in the sibling directory. "
-    "See the PACE water-quality documentation for setup."
-)
+_BACKEND_SOURCE = '"git+https://github.com/bingqing-liu/Coastal-Water-Quality.git"'
+_BACKEND_INSTALL = f"python -m pip install {_BACKEND_SOURCE}"
+_BACKEND_UPGRADE = f"python -m pip install --upgrade {_BACKEND_SOURCE}"
 
 
 def _predict(
@@ -31,7 +28,9 @@ def _predict(
     Args:
         method: Backend prediction function name.
         aop_file: Local PACE Level-2 AOP NetCDF path.
-        model_dir: Optional local pretrained model directory.
+        model_dir: Optional local model bundle override. If omitted, use the
+            configured COASTAL_WATER_QUALITY_PACE_MODELS directory, or the
+            pretrained models bundled with Coastal Water Quality.
         output_dir: Optional new directory for NetCDF output.
 
     Returns:
@@ -47,14 +46,14 @@ def _predict(
             raise
         raise ImportError(
             "PACE inference requires the optional Coastal Water Quality backend. "
-            + _BACKEND_INSTALL_HINT
+            f"Install it with {_BACKEND_INSTALL}."
         ) from exc
     function = getattr(backend, method, None)
     if function is None:
         raise ImportError(
             f"The installed Coastal Water Quality backend does not provide {method}; "
-            + _BACKEND_INSTALL_HINT
-            + " After installing or upgrading, restart Python or the notebook kernel."
+            f"Upgrade it with {_BACKEND_UPGRADE}."
+            " After installing or upgrading, restart Python or the notebook kernel."
         )
     return function(aop_file, model_dir=model_dir, output_dir=output_dir)
 
@@ -69,8 +68,9 @@ def predict_pace_water_quality(
 
     Args:
         aop_file: Local Level-2 AOP NetCDF file with Rrs. SFREFL is not an input.
-        model_dir: Local pretrained PACE model bundle. If omitted, use the
-            configured COASTAL_WATER_QUALITY_PACE_MODELS directory.
+        model_dir: Optional local model bundle override. If omitted, use the
+            configured COASTAL_WATER_QUALITY_PACE_MODELS directory, or the
+            pretrained models bundled with Coastal Water Quality.
         output_dir: Optional new directory for the output NetCDF. Must not
             already exist.
 
@@ -99,8 +99,9 @@ def predict_pace_chla(
     Args:
         aop_file: Local NASA PACE OCI Level-2 AOP NetCDF containing Rrs,
             not an SFREFL product.
-        model_dir: Pretrained PACE model directory. Defaults to the directory
-            configured by COASTAL_WATER_QUALITY_PACE_MODELS.
+        model_dir: Optional local model bundle override. If omitted, use the
+            configured COASTAL_WATER_QUALITY_PACE_MODELS directory, or the
+            pretrained models bundled with Coastal Water Quality.
         output_dir: Optional new directory for the output NetCDF. Must not
             already exist.
 
@@ -128,8 +129,9 @@ def predict_pace_tss(
     Args:
         aop_file: Local NASA PACE OCI Level-2 AOP NetCDF containing Rrs,
             not an SFREFL product.
-        model_dir: Pretrained PACE model directory. Defaults to the directory
-            configured by COASTAL_WATER_QUALITY_PACE_MODELS.
+        model_dir: Optional local model bundle override. If omitted, use the
+            configured COASTAL_WATER_QUALITY_PACE_MODELS directory, or the
+            pretrained models bundled with Coastal Water Quality.
         output_dir: Optional new directory for the output NetCDF. Must not
             already exist.
 
@@ -157,8 +159,9 @@ def predict_pace_acdom(
     Args:
         aop_file: Local NASA PACE OCI Level-2 AOP NetCDF containing Rrs,
             not an SFREFL product.
-        model_dir: Pretrained PACE model directory. Defaults to the directory
-            configured by COASTAL_WATER_QUALITY_PACE_MODELS.
+        model_dir: Optional local model bundle override. If omitted, use the
+            configured COASTAL_WATER_QUALITY_PACE_MODELS directory, or the
+            pretrained models bundled with Coastal Water Quality.
         output_dir: Optional new directory for the output NetCDF. Must not
             already exist.
 

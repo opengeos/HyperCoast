@@ -43,8 +43,8 @@ class TestPACEWaterQualityBridge(TestCase):
         ):
             with self.assertRaisesRegex(ImportError, "Coastal Water Quality") as error:
                 hypercoast.predict_pace_water_quality("scene.nc")
-        self.assertIn("python -m pip install -e", str(error.exception))
-        self.assertIn("Coastal-Water-Quality[pace]", str(error.exception))
+        self.assertIn('python -m pip install "git+', str(error.exception))
+        self.assertIn("git+https://github.com/bingqing-liu/Coastal-Water-Quality.git", str(error.exception))
 
     def test_older_backend(self):
         with patch.object(
@@ -52,7 +52,7 @@ class TestPACEWaterQualityBridge(TestCase):
         ):
             with self.assertRaisesRegex(ImportError, "predict_pace_tss") as error:
                 hypercoast.predict_pace_tss("scene.nc")
-        self.assertIn("PACE-enabled", str(error.exception))
+        self.assertIn("python -m pip install --upgrade", str(error.exception))
         self.assertIn("restart Python or the notebook kernel", str(error.exception))
 
     def test_inner_import_error_is_not_hidden(self):
