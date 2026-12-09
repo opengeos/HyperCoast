@@ -44,7 +44,10 @@ class TestPACEWaterQualityBridge(TestCase):
             with self.assertRaisesRegex(ImportError, "Coastal Water Quality") as error:
                 hypercoast.predict_pace_water_quality("scene.nc")
         self.assertIn('python -m pip install "git+', str(error.exception))
-        self.assertIn("git+https://github.com/bingqing-liu/Coastal-Water-Quality.git", str(error.exception))
+        self.assertIn(
+            "git+https://github.com/bingqing-liu/Coastal-Water-Quality.git",
+            str(error.exception),
+        )
 
     def test_older_backend(self):
         with patch.object(
