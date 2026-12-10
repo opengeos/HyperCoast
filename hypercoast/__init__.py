@@ -30,4 +30,6 @@ from .pace_water_quality import (
     predict_pace_water_quality,
 )
 
+from ._pace_water_quality_viz import viz_pace_water_quality
+
 __all__ = [name for name in globals() if not name.startswith("_")]
