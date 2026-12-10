@@ -1,0 +1,439 @@
+/* SPDX-FileCopyrightText: 2024-2026 Qiusheng Wu <giswqs@gmail.com>
+ * SPDX-License-Identifier: MIT
+ */
+
+#hc-playground {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin-top: 0.75rem;
+}
+
+.hcp-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.hcp-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.hcp-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.hcp-status {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--md-default-fg-color--light);
+}
+
+.hcp-status.hcp-error {
+  color: #dc2626;
+}
+
+.hcp-samples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.hcp-samples-label {
+  font-size: 0.8rem;
+  color: var(--md-default-fg-color--light);
+}
+
+.hcp-chip {
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  background: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.hcp-chip:hover:not(:disabled) {
+  border-color: var(--md-primary-fg-color);
+  color: var(--md-primary-fg-color);
+}
+
+.hcp-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.hcp-chip-primary {
+  border-color: var(--md-primary-fg-color);
+  background: color-mix(in srgb, var(--md-primary-fg-color) 12%, transparent);
+  color: var(--md-primary-fg-color);
+  font-weight: 600;
+}
+
+.hcp-loader-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.hcp-drop {
+  border: 2px dashed var(--md-default-fg-color--lightest);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  font-size: 0.84rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.hcp-drop.hcp-over {
+  border-color: var(--md-primary-fg-color);
+  background: color-mix(in srgb, var(--md-primary-fg-color) 8%, transparent);
+}
+
+.hcp-file-label {
+  color: var(--md-primary-fg-color);
+  text-decoration: underline;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.hcp-hint {
+  font-size: 0.76rem;
+  color: var(--md-default-fg-color--light);
+}
+
+.hcp-url-box {
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 8px;
+  padding: 0.75rem;
+  display: flex;
+  align-items: center;
+}
+
+.hcp-url-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  width: 100%;
+  align-items: center;
+}
+
+.hcp-url-row input[type="url"] {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 0.4rem 0.6rem;
+  border-radius: 6px;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  background: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+  font-size: 0.82rem;
+}
+
+.hcp-url-row select {
+  padding: 0.4rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  background: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+  font-size: 0.8rem;
+}
+
+.hcp-btn-sm {
+  padding: 0.35rem 0.75rem !important;
+  font-size: 0.8rem !important;
+}
+
+.hcp-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 295px;
+  gap: 0.9rem;
+  align-items: stretch;
+}
+
+.hcp-map-wrap {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  min-height: 460px;
+  background: #0f172a;
+}
+
+.hcp-map {
+  width: 100%;
+  height: 100%;
+  min-height: 460px;
+}
+
+.hcp-map-overlay {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  display: flex;
+  gap: 0.4rem;
+}
+
+.hcp-map-overlay select,
+.hcp-btn-map {
+  padding: 0.3rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 23, 42, 0.85);
+  color: #f8fafc;
+  font-size: 0.76rem;
+  cursor: pointer;
+  backdrop-filter: blur(4px);
+}
+
+.hcp-btn-map:hover {
+  background: rgba(30, 41, 59, 0.95);
+}
+
+.hcp-click-hint {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  z-index: 2;
+  padding: 0.28rem 0.6rem;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.8);
+  color: #e2e8f0;
+  font-size: 0.74rem;
+  pointer-events: none;
+}
+
+.hcp-sidebar {
+  display: flex;
+  flex-direction: column;
+}
+
+.hcp-card,
+.hcp-spectrum-card {
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 10px;
+  padding: 0.85rem 0.95rem;
+  background: var(--md-default-bg-color);
+}
+
+.hcp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  height: 100%;
+}
+
+.hcp-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.hcp-card-head h3,
+.hcp-spectrum-head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.hcp-badge {
+  font-size: 0.72rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--md-primary-fg-color) 14%, transparent);
+  color: var(--md-primary-fg-color);
+  font-weight: 600;
+}
+
+.hcp-meta {
+  font-size: 0.78rem;
+  color: var(--md-default-fg-color--light);
+  line-height: 1.4;
+}
+
+.hcp-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+}
+
+.hcp-tab {
+  padding: 0.35rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  background: transparent;
+  color: var(--md-default-fg-color);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.hcp-tab.active {
+  background: var(--md-primary-fg-color);
+  border-color: var(--md-primary-fg-color);
+  color: var(--md-primary-bg-color);
+}
+
+.hcp-control-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.hcp-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.hcp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.78rem;
+}
+
+.hcp-field select,
+.hcp-field-inline input,
+.hcp-field-inline select {
+  width: 100%;
+  padding: 0.32rem 0.45rem;
+  border-radius: 6px;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  background: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+  font-size: 0.78rem;
+}
+
+.hcp-field-row {
+  display: flex;
+  gap: 0.4rem;
+  align-items: flex-end;
+}
+
+.hcp-field-inline {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.76rem;
+}
+
+.hcp-check {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.hcp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: auto;
+}
+
+.hcp-spectrum-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.hcp-spectrum-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.hcp-chart-wrap {
+  position: relative;
+  width: 100%;
+  height: 260px;
+}
+
+#hcp-chart {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.hcp-chart-tooltip {
+  position: absolute;
+  pointer-events: none;
+  padding: 0.3rem 0.55rem;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  font-size: 0.74rem;
+  white-space: nowrap;
+  z-index: 5;
+}
+
+.hcp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.9rem;
+  margin-top: 0.55rem;
+  font-size: 0.78rem;
+}
+
+.hcp-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.hcp-legend-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.hcp-info-details summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.hcp-info {
+  max-height: 300px;
+  overflow: auto;
+  font-size: 0.75rem;
+  padding: 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--md-default-fg-color--lightest);
+}
+
+@media (max-width: 900px) {
+  .hcp-loader-grid,
+  .hcp-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .hcp-map-wrap,
+  .hcp-map {
+    min-height: 360px;
+  }
+}
