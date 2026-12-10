@@ -29,10 +29,27 @@ _HASHES = {
 
 
 def _sha(data):
+    """Return the SHA-256 hex digest of ``data``.
+
+    Args:
+        data (bytes): The bytes to hash.
+
+    Returns:
+        str: The hex digest.
+    """
     return hashlib.sha256(data).hexdigest()
 
 
 def _get(url, limit):
+    """Download ``url``, refusing a response larger than ``limit`` bytes.
+
+    Args:
+        url (str): The URL to fetch.
+        limit (int): The largest accepted response size in bytes.
+
+    Returns:
+        bytes: The response body.
+    """
     with urlopen(url, timeout=60) as response:
         data = response.read(limit + 1)
     if len(data) > limit:
@@ -41,6 +58,16 @@ def _get(url, limit):
 
 
 def _write_verified(path, data, expected):
+    """Atomically write ``data`` to ``path`` after checking its digest.
+
+    Args:
+        path (Path): Destination file.
+        data (bytes): File contents.
+        expected (str): Expected SHA-256 hex digest.
+
+    Raises:
+        RuntimeError: If the digest of ``data`` does not match.
+    """
     if _sha(data) != expected:
         raise RuntimeError(f"EMIT model artifact checksum mismatch: {path.name}")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -54,7 +81,15 @@ def _write_verified(path, data, expected):
 
 
 def get_artifacts():
-    """Return the verified v1 cache, refreshing missing or damaged files."""
+    """Return the verified v1 cache, refreshing missing or damaged files.
+
+    The models are unpickled after this check, so the cache directory
+    (``HYPERCOAST_CACHE_DIR`` or ``~/.cache/hypercoast``) must be writable
+    only by trusted users.
+
+    Returns:
+        Path: The cache directory holding the verified model files.
+    """
     cache = (
         Path(
             os.environ.get(

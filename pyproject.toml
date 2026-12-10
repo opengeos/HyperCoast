@@ -80,7 +80,7 @@ qgis = [
     "PyQt6-QScintilla",
 ]
 
-ml = ["torch", "seaborn", "pytorch-lightning"]
+ml = ["netcdf4", "torch", "seaborn", "pytorch-lightning"]
 
 docs = [
     "mkdocstrings",

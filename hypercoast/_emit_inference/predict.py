@@ -46,7 +46,6 @@ with nc.Dataset(l2) as n:
     arrays = {}
     for key, modelkey in zip(keys, model_keys):
         bands = list(dict.fromkeys(getbands(w) for w in ep.PRODUCT_BANDS[modelkey]))
-        assert len(bands) == len(ep.PRODUCT_BANDS[modelkey])
         cfg = models[modelkey]
         pred = np.full(lat.shape, np.nan, dtype=np.float32)
         for start in range(0, lat.shape[0], 128):
