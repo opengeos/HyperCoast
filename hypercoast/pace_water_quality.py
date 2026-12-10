@@ -1,178 +1,172 @@
 # SPDX-FileCopyrightText: 2026 Bingqing Liu
-#
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: MIT AND CC-BY-4.0
+# Inference-only code ported from Coastal-Water-Quality at 06fe425.
 
-"""Optional bridge to the Coastal Water Quality PACE inference backend."""
+"""Pretrained PACE-OCI AOP inference on the native swath."""
 
-from importlib import import_module
+import json
+import os
+from importlib.util import find_spec
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
 
-if TYPE_CHECKING:
-    from xarray import DataArray, Dataset
+import numpy as np
+import xarray as xr
+
+from ._pace_assets import get_artifacts
+
+__all__ = [
+    "predict_pace_water_quality",
+    "predict_pace_chla",
+    "predict_pace_tss",
+    "predict_pace_acdom",
+]
 
 
-_BACKEND_SOURCE = '"git+https://github.com/bingqing-liu/Coastal-Water-Quality.git"'
-_BACKEND_INSTALL = f"python -m pip install {_BACKEND_SOURCE}"
-_BACKEND_UPGRADE = f"python -m pip install --upgrade {_BACKEND_SOURCE}"
+_PRODS = {
+    "chla": ("chl-a", "chla", "chlorophyll-a concentration", "mg m-3"),
+    "tss": ("tss", "tss", "total suspended solids concentration", "g m-3"),
+    "acdom": ("acdom", "acdom440", "CDOM absorption coefficient at 440 nm", "m-1"),
+}
 
 
-def _predict(
-    method: str,
-    aop_file: str | Path,
-    model_dir: str | Path | None,
-    output_dir: str | Path | None,
-) -> "DataArray | Dataset":
-    """Dispatch a PACE prediction to the optional Coastal Water Quality backend.
+def _model_inputs(model_dir):
+    override = model_dir or os.environ.get("COASTAL_WATER_QUALITY_PACE_MODELS")
+    if override is None:
+        return get_artifacts()
+    directory = Path(override).expanduser().resolve(strict=True)
+    if not directory.is_dir():
+        raise NotADirectoryError(directory)
+    return directory
 
-    Args:
-        method: Backend prediction function name.
-        aop_file: Local PACE Level-2 AOP NetCDF path.
-        model_dir: Optional local model bundle override. If omitted, use the
-            configured COASTAL_WATER_QUALITY_PACE_MODELS directory, or the
-            pretrained models bundled with Coastal Water Quality.
-        output_dir: Optional new directory for NetCDF output.
 
-    Returns:
-        The native-swath predictions returned by the backend.
+def _predict(aop_file, model_dir, output_dir, products):
+    if any(
+        find_spec(name) is None for name in ("torch", "netCDF4", "pytorch_lightning")
+    ):
+        raise ImportError('PACE prediction requires pip install "hypercoast[ml]".')
+    from netCDF4 import Dataset
 
-    Raises:
-        ImportError: The backend or requested prediction function is unavailable.
-    """
-    try:
-        backend = import_module("coastal_water_quality")
-    except ModuleNotFoundError as exc:
-        if exc.name != "coastal_water_quality":
-            raise
-        raise ImportError(
-            "PACE inference requires the optional Coastal Water Quality backend. "
-            f"Install it with {_BACKEND_INSTALL}."
-        ) from exc
-    function = getattr(backend, method, None)
-    if function is None:
-        raise ImportError(
-            f"The installed Coastal Water Quality backend does not provide {method}; "
-            f"Upgrade it with {_BACKEND_UPGRADE}."
-            " After installing or upgrading, restart Python or the notebook kernel."
+    from .pace import read_pace
+
+    source = Path(aop_file).expanduser().resolve(strict=True)
+    if not source.is_file():
+        raise ValueError("Expected a local NASA PACE OCI Level-2 AOP NetCDF file.")
+    with Dataset(source) as raw:
+        geo = raw.groups.get("geophysical_data")
+        nav = raw.groups.get("navigation_data")
+        if (
+            geo is None
+            or "Rrs" not in geo.variables
+            or nav is None
+            or any(key not in nav.variables for key in ("latitude", "longitude"))
+        ):
+            raise ValueError(
+                "Expected L2 AOP Rrs with native latitude and longitude, not SFREFL."
+            )
+
+    destination = (
+        Path(output_dir).expanduser().resolve() if output_dir is not None else None
+    )
+    if destination is not None and destination.exists():
+        raise FileExistsError(f"Choose a new output directory: {destination}")
+    directory = _model_inputs(model_dir)
+    options = (
+        directory / "pace_input_inventory.json",
+        directory.parent / "pace_input_inventory.json",
+    )
+    manifest_path = next((f for f in options if f.is_file()), None)
+    if manifest_path is None:
+        raise FileNotFoundError(
+            "pace_input_inventory.json is missing from the model bundle."
         )
-    return function(aop_file, model_dir=model_dir, output_dir=output_dir)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    bands = manifest["products"]["chla"]["bands_nm"]
+    old_keys = [_PRODS[name][1] for name in products]
+    if any(manifest["products"][key]["bands_nm"] != bands for key in old_keys):
+        raise ValueError("The PACE bundle's model wavelengths do not match.")
 
+    from ._pace_runtime import load_models, predict
 
-def predict_pace_water_quality(
-    aop_file: str | Path,
-    *,
-    model_dir: str | Path | None = None,
-    output_dir: str | Path | None = None,
-) -> "Dataset":
-    """Run three pretrained models on native NASA PACE OCI L2 AOP pixels.
+    with read_pace(str(source)) as dataset:
+        try:
+            reflectance = dataset["Rrs"].sel(wavelength=bands)
+        except KeyError as exc:
+            raise ValueError(
+                "The AOP file does not contain the exact PACE model bands."
+            ) from exc
+        if not np.array_equal(reflectance.wavelength.values, bands):
+            raise ValueError("Unexpected PACE wavelength sequence.")
+        if reflectance.ndim != 3 or reflectance.dims[-1] != "wavelength":
+            raise ValueError("Expected a swath with a wavelength axis.")
+        rrs = reflectance.values.astype(np.float32, copy=False)
+        lat = reflectance.latitude.values.copy()
+        lon = reflectance.longitude.values.copy()
+    if lat.shape != rrs.shape[:2] or lon.shape != lat.shape:
+        raise ValueError(
+            "PACE latitude and longitude do not align with the reflectance swath."
+        )
 
-    Args:
-        aop_file: Local Level-2 AOP NetCDF file with Rrs. SFREFL is not an input.
-        model_dir: Optional local model bundle override. If omitted, use the
-            configured COASTAL_WATER_QUALITY_PACE_MODELS directory, or the
-            pretrained models bundled with Coastal Water Quality.
-        output_dir: Optional new directory for the output NetCDF. Must not
-            already exist.
-
-    Returns:
-        An xarray dataset containing chla, tss, and acdom (440 nm), with
-        native two-dimensional latitude and longitude coordinates.
-
-    Raises:
-        ImportError: The optional backend is missing or does not expose this
-            prediction function.
-    """
-    return cast(
-        "Dataset",
-        _predict("predict_pace_water_quality", aop_file, model_dir, output_dir),
+    eligible = np.isfinite(rrs).all(axis=-1) & np.isfinite(lat) & np.isfinite(lon)
+    eligible &= rrs[..., bands.index(560)] >= rrs[..., bands.index(440)]
+    count = int(eligible.sum())
+    if count == 0:
+        raise ValueError("No PACE pixels pass the model's original spectral screen.")
+    pixels = rrs[eligible]
+    del rrs
+    models = load_models(manifest, directory, old_keys)
+    dims = ("scan", "pixel")
+    result = xr.Dataset(
+        coords={
+            "latitude": (dims, lat, {"units": "degrees_north"}),
+            "longitude": (dims, lon, {"units": "degrees_east"}),
+        },
+        attrs={
+            "source_granule": source.name,
+            "input": "NASA PACE OCI L2 AOP Rrs",
+            "spectral_screen": "Finite spectra and Rrs(560) >= Rrs(440)",
+            "qa_note": "Original model spectral screen; no additional NASA flag filtering applied.",
+        },
     )
+    for name, old_key in zip(products, old_keys):
+        y = predict(old_key, models, pixels)
+        if y.size != count or not np.isfinite(y).all():
+            raise ValueError(f"Nonfinite or misaligned prediction: {name}.")
+        layer = np.full(lat.shape, np.nan, dtype=np.float32)
+        layer[eligible] = y
+        _, _, label, unit = _PRODS[name]
+        metadata = {"long_name": label, "units": unit, "source_granule": source.name}
+        if name == "acdom":
+            metadata["reference_wavelength_nm"] = 440
+        result[name] = (dims, layer, metadata)
+
+    if destination is not None:
+        destination.mkdir(parents=True, exist_ok=False)
+        result.to_netcdf(destination / f"{source.stem}.CoastalWQ.nc", engine="netcdf4")
+    return result if len(products) > 1 else result[products[0]]
 
 
-def predict_pace_chla(
-    aop_file: str | Path,
-    *,
-    model_dir: str | Path | None = None,
-    output_dir: str | Path | None = None,
-) -> "DataArray":
-    """Predict only chlorophyll-a (mg m-3) on the native PACE AOP swath.
+def predict_pace_water_quality(aop_file, *, model_dir=None, output_dir=None):
+    """Run three pretrained models on the native NASA PACE OCI L2 AOP swath.
 
-    Args:
-        aop_file: Local NASA PACE OCI Level-2 AOP NetCDF containing Rrs,
-            not an SFREFL product.
-        model_dir: Optional local model bundle override. If omitted, use the
-            configured COASTAL_WATER_QUALITY_PACE_MODELS directory, or the
-            pretrained models bundled with Coastal Water Quality.
-        output_dir: Optional new directory for the output NetCDF. Must not
-            already exist.
-
-    Returns:
-        An xarray.DataArray with chlorophyll-a (mg m-3) and native two-dimensional
-        latitude and longitude coordinates.
-
-    Raises:
-        ImportError: The optional Coastal Water Quality backend is missing
-            or does not expose this prediction function.
+    The default model files are fetched and checksum-verified on first use.
+    Use model_dir to select an existing local model bundle. The legacy
+    COASTAL_WATER_QUALITY_PACE_MODELS environment override is still supported.
+    SFREFL is not an inference input. Output is returned in memory unless a
+    new output_dir is supplied for NetCDF export.
     """
-    return cast(
-        "DataArray", _predict("predict_pace_chla", aop_file, model_dir, output_dir)
-    )
+    return _predict(aop_file, model_dir, output_dir, tuple(_PRODS))
 
 
-def predict_pace_tss(
-    aop_file: str | Path,
-    *,
-    model_dir: str | Path | None = None,
-    output_dir: str | Path | None = None,
-) -> "DataArray":
-    """Predict only total suspended solids (g m-3) on the native PACE AOP swath.
-
-    Args:
-        aop_file: Local NASA PACE OCI Level-2 AOP NetCDF containing Rrs,
-            not an SFREFL product.
-        model_dir: Optional local model bundle override. If omitted, use the
-            configured COASTAL_WATER_QUALITY_PACE_MODELS directory, or the
-            pretrained models bundled with Coastal Water Quality.
-        output_dir: Optional new directory for the output NetCDF. Must not
-            already exist.
-
-    Returns:
-        An xarray.DataArray with total suspended solids (g m-3) and native two-dimensional
-        latitude and longitude coordinates.
-
-    Raises:
-        ImportError: The optional Coastal Water Quality backend is missing
-            or does not expose this prediction function.
-    """
-    return cast(
-        "DataArray", _predict("predict_pace_tss", aop_file, model_dir, output_dir)
-    )
+def predict_pace_chla(aop_file, *, model_dir=None, output_dir=None):
+    """Predict only chlorophyll-a (mg m-3) from a local PACE L2 AOP file."""
+    return _predict(aop_file, model_dir, output_dir, ("chla",))
 
 
-def predict_pace_acdom(
-    aop_file: str | Path,
-    *,
-    model_dir: str | Path | None = None,
-    output_dir: str | Path | None = None,
-) -> "DataArray":
-    """Predict only aCDOM at 440 nm (m-1) on the native PACE AOP swath.
+def predict_pace_tss(aop_file, *, model_dir=None, output_dir=None):
+    """Predict only total suspended solids (g m-3) from a local PACE L2 AOP file."""
+    return _predict(aop_file, model_dir, output_dir, ("tss",))
 
-    Args:
-        aop_file: Local NASA PACE OCI Level-2 AOP NetCDF containing Rrs,
-            not an SFREFL product.
-        model_dir: Optional local model bundle override. If omitted, use the
-            configured COASTAL_WATER_QUALITY_PACE_MODELS directory, or the
-            pretrained models bundled with Coastal Water Quality.
-        output_dir: Optional new directory for the output NetCDF. Must not
-            already exist.
 
-    Returns:
-        An xarray.DataArray with aCDOM at 440 nm (m-1) and native two-dimensional
-        latitude and longitude coordinates.
-
-    Raises:
-        ImportError: The optional Coastal Water Quality backend is missing
-            or does not expose this prediction function.
-    """
-    return cast(
-        "DataArray", _predict("predict_pace_acdom", aop_file, model_dir, output_dir)
-    )
+def predict_pace_acdom(aop_file, *, model_dir=None, output_dir=None):
+    """Predict only CDOM absorption at 440 nm (m-1) from a local PACE L2 AOP file."""
+    return _predict(aop_file, model_dir, output_dir, ("acdom",))

@@ -4,13 +4,15 @@ The PACE prediction functions use a local NASA PACE OCI Level-2 AOP NetCDF conta
 
 ## Install the pretrained models
 
-With a HyperCoast version that contains these functions, install the Coastal Water Quality package using the same command as for the EMIT models:
+Install a HyperCoast version with native PACE inference and its ML dependencies:
 
 ```bash
-python -m pip install "git+https://github.com/bingqing-liu/Coastal-Water-Quality.git"
+python -m pip install "hypercoast[ml]"
 ```
 
-If Coastal Water Quality is already installed but lacks the PACE functions, add `--upgrade` and restart Python or the notebook kernel. The three pretrained PACE models are bundled with the package. You do not need a separate download or a `model_dir` argument. To use a custom model bundle, pass `model_dir` or set `COASTAL_WATER_QUALITY_PACE_MODELS`.
+On the first prediction, HyperCoast fetches the pinned original PACE v1 pretrained weights and fitted scalers, verifies their SHA-256 checksums, and caches them under `~/.cache/hypercoast/pace-model-v1`. It reuses those files offline after verification. Set `HYPERCOAST_CACHE_DIR` to change the cache root. Keep the cache writable only by trusted users.
+
+No separate Coastal Water Quality installation is required. To use an existing trusted local model bundle instead, pass `model_dir` or set `COASTAL_WATER_QUALITY_PACE_MODELS`.
 
 ## Try the example
 
