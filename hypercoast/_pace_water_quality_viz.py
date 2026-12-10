@@ -100,7 +100,10 @@ def _display_grid(lon, lat, values, query, lon_scale, bounds):
     valid = np.isfinite(lon) & np.isfinite(lat)
     spacings = np.concatenate(
         [
-            np.hypot(np.diff(lon, axis=i) * lon_scale, np.diff(lat, axis=i)).ravel()
+            np.hypot(
+                ((np.diff(lon, axis=i) + 180.0) % 360.0 - 180.0) * lon_scale,
+                np.diff(lat, axis=i),
+            ).ravel()
             for i in (0, 1)
         ]
     )
@@ -199,7 +202,7 @@ def viz_pace_water_quality(
                 "The predictions span a single row or column; pass explicit bounds."
             )
     west, east, south, north = (float(b) for b in bounds)
-    if west > 180:
+    if west >= 180:
         west -= 360
     if east > 180:
         east -= 360
@@ -230,7 +233,10 @@ def viz_pace_water_quality(
     values = np.stack([p.values for p in (chla, tss, acdom)], axis=-1)
     projected = _display_grid(lon, lat, values, query, scale, bounds).reshape(ny, nx, 3)
 
-    colormap = plt.get_cmap(cmap).with_extremes(bad=(0, 0, 0, 0))
+    colormap = plt.get_cmap(cmap)
+    colormap = colormap.with_extremes(
+        bad=(0, 0, 0, 0), under=colormap(0.0), over=colormap(1.0)
+    )
     fig, axes = plt.subplots(1, 3, figsize=figsize, layout="constrained", sharey=True)
     labels = (
         ("Chlorophyll-a", "mg m⁻³"),

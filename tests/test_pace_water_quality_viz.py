@@ -155,3 +155,29 @@ def test_bounds_validation_and_0_360_longitudes():
         assert figure.axes[0].images[0].get_extent()[0] < 0
     finally:
         plt.close(figure)
+
+
+def test_antimeridian_jump_does_not_inflate_radius():
+    lon = np.array([[179.995, -179.995], [179.995, -179.995]])
+    lat = np.array([[30.0, 30.0], [30.01, 30.01]])
+    values = np.ones((2, 2))
+    result = _display_grid(
+        lon, lat, values, np.array([[0.0, 30.0]]), 1, (-1, 1, 29.99, 30.02)
+    )
+    assert np.isnan(result).all()
+
+
+def test_west_bound_at_180_and_over_color():
+    import matplotlib.pyplot as plt
+
+    layers = [x.assign_coords(longitude=x.longitude + 270) for x in _layers()]
+    figure = viz_pace_water_quality(
+        *layers,
+        bounds=(180, 181, 29.9, 30.1),
+        cmap=plt.get_cmap("jet").with_extremes(over="magenta"),
+    )
+    try:
+        cmap = figure.axes[0].images[0].get_cmap()
+        assert cmap.get_over() == pytest.approx(cmap(1.0))
+    finally:
+        plt.close(figure)

@@ -29,6 +29,19 @@ products = hypercoast.predict_pace_water_quality(aop_file)
 
 The individual functions each return an `xarray.DataArray`. The combined function returns an `xarray.Dataset` with `chla`, `tss`, and `acdom` and preserves the native two-dimensional latitude and longitude coordinates. `acdom` is CDOM absorption at 440 nm. To save a NetCDF, pass an `output_dir` that does not already exist. Inference uses the model's original Rrs screening rule and does not apply an additional NASA quality mask.
 
+## Plot the retrievals
+
+`viz_pace_water_quality` draws Chl-a, TSS, and aCDOM(440) side by side on a regular longitude-latitude display grid. Pass a same-overpass NASA L2 SFREFL file to show a true-color background beneath the retrievals; missing retrievals stay transparent. The inputs and their masks are not changed.
+
+```python
+fig = hypercoast.viz_pace_water_quality(
+    chla, tss, acdom, sfrefl="PACE_L2_SFREFL.nc"
+)
+```
+
 ## API reference
+
+::: hypercoast._pace_water_quality_viz.viz_pace_water_quality
+
 
 ::: hypercoast.pace_water_quality
