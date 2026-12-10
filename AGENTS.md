@@ -14,7 +14,8 @@ Wyvern) in coastal regions. Source is in `hypercoast/`; a QGIS plugin lives in
   (import sorting), codespell, nbstripout, `reuse` and bandit, so a commit
   that skips it fails the pre-commit.ci check.
 - Work on a feature branch and land changes through a pull request; CI runs
-  the tests on Linux, macOS and Windows for Python 3.11 to 3.13.
+  the tests on Linux for Python 3.11 to 3.14 and on macOS and Windows for
+  Python 3.12.
 - Write Google-style docstrings for every new function and method.
 
 ## I/O backends
