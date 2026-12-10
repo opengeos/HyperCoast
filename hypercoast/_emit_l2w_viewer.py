@@ -141,7 +141,16 @@ class _Scene:
                 ]
         return row, col, np.array(rrs)
 
-    def overlay_data(self, max_distance_m, colormap="viridis", vmin=None, vmax=None):
+    def overlay_data(
+        self,
+        max_distance_m,
+        colormap="viridis",
+        vmin=None,
+        vmax=None,
+        *,
+        rgb_wavelengths=None,
+        use_background=True,
+    ):
         if not np.isfinite(max_distance_m) or max_distance_m <= 0:
             raise ValueError("max_distance_m must be positive and finite.")
         lat, lon = self.lat[self.geo], self.lon[self.geo]
@@ -161,13 +170,45 @@ class _Scene:
         xx, yy = np.meshgrid(np.linspace(west, east, 640), lat_grid)
         d, index = self.tree.query(_xyz(yy.ravel(), xx.ravel()), workers=-1)
         pixels = self.flat[index].reshape(xx.shape)
+        in_scene = d.reshape(xx.shape) * _EARTH_RADIUS_M <= max_distance_m
+        if rgb_wavelengths is not None:
+            idx = [int(np.abs(self.wavelengths - w).argmin()) for w in rgb_wavelengths]
+            if len(set(idx)) != 3:
+                raise ValueError("Choose three distinct native Rrs bands for RGB.")
+            self.rgb_nm = tuple(float(self.wavelengths[i]) for i in idx)
+            if hasattr(self, "dataset"):
+                cube = self.dataset.Rrs.transpose(*self.dataset.lat.dims, "wavelength")
+                bands = [cube.sel(wavelength=w).values for w in self.rgb_nm]
+            else:
+                Dataset = netcdf4_dataset()
+                with Dataset(self.path) as ds:
+                    bands = [_float_array(ds[self.variables[i]][:]) for i in idx]
+            colors = np.stack([band.ravel()[pixels] for band in bands], axis=-1)
+            valid = self.valid.ravel()[pixels] & in_scene & np.isfinite(colors).all(-1)
+            if not valid.any():
+                raise ValueError("No pixels with valid Rrs in all three RGB bands.")
+            low, high = 0.0 if vmin is None else vmin, 0.02 if vmax is None else vmax
+            if not np.isfinite([low, high]).all() or low >= high:
+                raise ValueError("Color limits must be finite with vmin < vmax.")
+            rgba = np.zeros((*pixels.shape, 4), dtype=np.uint8)
+            rgba[valid, :3] = np.rint(
+                255 * np.clip((colors[valid] - low) / (high - low), 0, 1)
+            ).astype(np.uint8)
+            rgba[valid, 3] = 255
+            buffer = BytesIO()
+            PILImage.fromarray(rgba).save(buffer, format="PNG")
+            return (
+                _png_uri(buffer.getvalue()),
+                ((south, west), (north, east)),
+                low,
+                high,
+            )
         shown = self.preview.ravel()[pixels]
         preview_valid = self.valid & np.isfinite(self.preview) & (self.preview > 0)
         if not preview_valid.any():
             raise ValueError(
                 f"No positive finite Rrs at {self.preview_nm:g} nm to plot."
             )
-        in_scene = d.reshape(xx.shape) * _EARTH_RADIUS_M <= max_distance_m
         valid = preview_valid.ravel()[pixels] & in_scene
         low, high = np.percentile(self.preview[preview_valid], [2, 98])
         if vmin is not None or vmax is not None:
@@ -176,7 +217,7 @@ class _Scene:
             if not np.isfinite([low, high]).all() or low >= high:
                 raise ValueError("Color limits must be finite with vmin < vmax.")
         scale = (shown - low) / (high - low) if high > low else np.full_like(shown, 0.5)
-        rgba = self._background()
+        rgba = self._background() if use_background else None
         if rgba is None:
             rgba = np.zeros((*pixels.shape, 4), dtype=np.uint8)
         else:

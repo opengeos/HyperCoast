@@ -770,6 +770,70 @@ class Map(_LeafmapMapBase):
         if zoom_to_layer:
             self.fit_bounds(bounds)
 
+    def add_msi_l2w(
+        self,
+        source,
+        wavelengths=None,
+        colormap="viridis",
+        vmin=None,
+        vmax=None,
+        layer_name="MSI L2W",
+        max_distance_m=130,
+        zoom_to_layer=True,
+    ):
+        """Add an ACOLITE Sentinel-2 L2W Rrs layer with native spectral clicks.
+
+        Pass a Dataset from read_msi_l2w or an ACOLITE L2W path. Use one
+        wavelength (560 nm by default), or three wavelengths in red, green,
+        blue order. Color limits apply to Rrs (sr^-1); a colormap only applies
+        in single-band mode. The RGB mode combines L2W Rrs, not L2R surface
+        reflectance. After adding the layer, use add("spectral") to inspect
+        the native spectrum under each click.
+        """
+        from ipyleaflet import ImageOverlay
+
+        from ._emit_l2w_viewer import _Scene
+
+        waves = np.atleast_1d(560 if wavelengths is None else wavelengths).astype(float)
+        if (
+            waves.ndim != 1
+            or waves.size not in (1, 3)
+            or not np.isfinite(waves).all()
+            or not ((400 <= waves) & (waves <= 900)).all()
+        ):
+            raise ValueError(
+                "Choose one wavelength or three RGB wavelengths in 400-900 nm."
+            )
+        if not hasattr(self, "cog_layer_dict"):
+            self.cog_layer_dict = {}
+        if layer_name in self.cog_layer_dict:
+            raise ValueError(f"Choose a unique layer name: {layer_name}")
+        wave = waves[0] if waves.size == 1 else waves[1]
+        scene = (
+            _Scene.from_dataset(source, wavelength=wave)
+            if isinstance(source, xr.Dataset)
+            else _Scene(source, wavelength=wave)
+        )
+        uri, bounds, _, _ = scene.overlay_data(
+            max_distance_m,
+            colormap,
+            vmin,
+            vmax,
+            rgb_wavelengths=waves if waves.size == 3 else None,
+            use_background=False,
+        )
+        layer = ImageOverlay(url=uri, bounds=bounds, name=layer_name)
+        self.add(layer)
+        self.cog_layer_dict[layer_name] = {
+            "hyper": "EMIT_L2W",  # Same ACOLITE L2W spectral click handler.
+            "xds": source if isinstance(source, xr.Dataset) else None,
+            "source": scene,
+            "max_distance_m": max_distance_m,
+            "layer": layer,
+        }
+        if zoom_to_layer:
+            self.fit_bounds(bounds)
+
     def add_pace(
         self,
         source,

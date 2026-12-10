@@ -234,3 +234,28 @@ def download_msi(
             if not (result / "manifest.safe").is_file():
                 raise
     return result
+
+
+def read_msi_l2w(filepath, wavelengths=None, **kwargs):
+    """Read native Rrs (sr^-1) from an ACOLITE Sentinel-2 L2W NetCDF.
+
+    Return a Dataset with a wavelength axis (nm) and 2-D lat/lon. Set
+    wavelengths to select available bands and method="nearest" to select
+    the nearest nominal bands. Other keywords configure the NetCDF reader.
+    """
+    from .emit import read_emit_l2w
+
+    return read_emit_l2w(filepath, wavelengths=wavelengths, **kwargs)
+
+
+def extract_msi_l2w(dataset, latitude, longitude, **kwargs):
+    """Extract native Sentinel-2 L2W Rrs at the nearest geolocated pixel.
+
+    Pass a Dataset from read_msi_l2w or an ACOLITE L2W path. Set
+    return_plot=True for a wavelength plot; extra options include xlim,
+    figsize, max_distance_m (default 130), and the NetCDF backend for paths.
+    Missing reflectance is not replaced or interpolated.
+    """
+    from .emit import extract_emit_l2w
+
+    return extract_emit_l2w(dataset, latitude, longitude, **kwargs)
