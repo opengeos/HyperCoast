@@ -13,6 +13,7 @@ import leafmap
 import numpy as np
 import xarray as xr
 
+from ._emit_water_quality_viz import viz_emit_water_quality
 from .appeears import (
     AppEEARSClient,
     appeears_area_task,
@@ -288,6 +289,7 @@ __all__ = [
     "to_zarr",
     "view_pace_pixel_locations",
     "viz_emit",
+    "viz_emit_water_quality",
     "viz_pace",
     "viz_pace_chla",
     "wyvern_to_image",

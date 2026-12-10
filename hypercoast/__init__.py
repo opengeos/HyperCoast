@@ -10,7 +10,6 @@ __version__ = "0.28.1"
 
 
 from . import ml
-from ._emit_water_quality_viz import viz_emit_water_quality
 from .hypercoast import *
 
 try:

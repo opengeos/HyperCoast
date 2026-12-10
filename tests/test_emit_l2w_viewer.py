@@ -4,7 +4,9 @@
 """Native-pixel selection for the EMIT L2W map."""
 
 import numpy as np
-from netCDF4 import Dataset
+import pytest
+
+Dataset = pytest.importorskip("netCDF4").Dataset
 
 import hypercoast
 from hypercoast._emit_l2w_viewer import _Scene

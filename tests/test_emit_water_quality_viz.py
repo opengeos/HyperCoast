@@ -69,3 +69,11 @@ def test_emit_viz_accepts_transposed_retrievals(layers):
         )
     finally:
         plt.close(fig)
+
+
+def test_emit_viz_accepts_fully_transposed_retrievals(layers):
+    import matplotlib.pyplot as plt
+
+    chla, tss, acdom = layers
+    fig = viz_emit_water_quality(chla, tss.transpose("x", "y"), acdom)
+    plt.close(fig)

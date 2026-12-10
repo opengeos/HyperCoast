@@ -16,10 +16,16 @@ def _same_grid(left, right):
             source.variables if isinstance(source, xr.Dataset) else source.coords
         )
 
+    def same_values(a, b):
+        # Compare values on the same dim order, so a transposed copy matches.
+        if set(a.dims) != set(b.dims):
+            return False
+        return a.equals(b.transpose(*a.dims))
+
     return all(
         has_coordinate(left, c)
         and has_coordinate(right, c)
-        and left[c].variable.equals(right[c].variable)
+        and same_values(left[c].variable, right[c].variable)
         for c in ("lat", "lon")
     )
 
@@ -78,9 +84,10 @@ def viz_emit_water_quality(chla, tss, acdom, *, l2w=None, figsize=(14, 5), limit
                 bands = ["rhos_664", "rhos_552", "rhos_470"]
                 if _same_grid(chla, source) and all(b in source for b in bands):
                     values = source[bands].to_array().transpose(*grid_dims, "variable")
+                    # Leave pixels without finite reflectance transparent;
+                    # test before clipping, which would map +/-inf into range.
+                    alpha = np.isfinite(values.values).all(axis=-1, keepdims=True)
                     rgb = np.clip(values.values / 0.15, 0, 1)
-                    # Leave pixels without finite reflectance transparent.
-                    alpha = np.isfinite(rgb).all(axis=-1, keepdims=True)
                     rgb = np.concatenate(
                         [np.nan_to_num(rgb), alpha.astype(rgb.dtype)], axis=-1
                     )

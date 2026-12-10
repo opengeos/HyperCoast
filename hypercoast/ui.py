@@ -102,7 +102,7 @@ class SpectralWidget(widgets.HBox):
 
         def settings_btn_click(_):
             layer = self._host_map.cog_layer_dict.get(layers_widget.value)
-            if layer is None or layer["hyper"] == "EMIT_L2W":
+            if layer is None or layer.get("hyper") == "EMIT_L2W":
                 return  # The preview band and colors are chosen in add_emit_l2w().
             self._host_map._add_layer_editor(
                 position="topright",
