@@ -161,6 +161,7 @@
     currentScene = null;
     currentCogBytes = null;
     protocolState.cogSource = null;
+    if ($("hcp-download-tif")) $("hcp-download-tif").disabled = true;
     clearSpectra();
   }
 
@@ -324,140 +325,148 @@
     if (!currentScene) return;
     const gen = generation;
     const rGen = ++renderGeneration;
-    const cogTiler = await loadCogTiler();
-    if (gen !== generation || rGen !== renderGeneration) return;
+    try {
+      const cogTiler = await loadCogTiler();
+      if (gen !== generation || rGen !== renderGeneration) return;
 
-    if (currentScene.kind === "direct-cog") {
-      const style = readStyleOptions();
-      const bidx =
+      if (currentScene.kind === "direct-cog") {
+        const style = readStyleOptions();
+        const bidx =
+          currentMode === "rgb" && currentScene.bands >= 3
+            ? [
+                Number($("hcp-band-r").value) + 1,
+                Number($("hcp-band-g").value) + 1,
+                Number($("hcp-band-b").value) + 1,
+              ]
+            : [Number($("hcp-band-single").value) + 1];
+        protocolState.cogSource = currentScene.cogSource;
+        protocolState.render = { ...style, bidx };
+
+        if (autoStretch) {
+          try {
+            const stats = await currentScene.cogSource.statistics({ maxSize: 256 });
+            if (gen !== generation || rGen !== renderGeneration) return;
+            const bandStats = bidx.map((b) => stats[`b${b}`]).filter(Boolean);
+            if (bandStats.length > 0) {
+              const lo = Math.min(...bandStats.map((s) => s.percentile_2 ?? s.min ?? 0));
+              const hi = Math.max(...bandStats.map((s) => s.percentile_98 ?? s.max ?? 1));
+              if (Number.isFinite(lo) && Number.isFinite(hi) && hi > lo) {
+                $("hcp-vmin").value = Number(lo.toPrecision(4));
+                $("hcp-vmax").value = Number(hi.toPrecision(4));
+                protocolState.render.min = lo;
+                protocolState.render.max = hi;
+              }
+            }
+          } catch {
+            // keep user rescale
+          }
+        }
+
+        if (gen !== generation || rGen !== renderGeneration) return;
+        if (fitBounds) {
+          attachMapRaster(currentScene.cogSource.boundsLonLat);
+        } else {
+          refreshTiles();
+        }
+        return;
+      }
+
+      // Hyperspectral cube (synthetic or terrio-js SpectralCube): export selected 1 or 3 bands to COG
+      const bandIndices =
         currentMode === "rgb" && currentScene.bands >= 3
           ? [
-              Number($("hcp-band-r").value) + 1,
-              Number($("hcp-band-g").value) + 1,
-              Number($("hcp-band-b").value) + 1,
+              Number($("hcp-band-r").value),
+              Number($("hcp-band-g").value),
+              Number($("hcp-band-b").value),
             ]
-          : [Number($("hcp-band-single").value) + 1];
-      protocolState.cogSource = currentScene.cogSource;
-      protocolState.render = { ...style, bidx };
+          : [Number($("hcp-band-single").value)];
 
-      if (autoStretch) {
+      setStatus("Encoding selected bands to in-memory COG...", false);
+      const t = await loadTerrio();
+      if (gen !== generation || rGen !== renderGeneration) return;
+
+      let cogBytes;
+      let samplePixels;
+      if (currentScene.kind === "synthetic") {
+        const { rows, cols, data, geoTransform, crs } = currentScene;
+        const bandSize = rows * cols;
+        const flat = new Float32Array(bandIndices.length * bandSize);
+        for (let b = 0; b < bandIndices.length; b++) {
+          const srcOff = bandIndices[b] * bandSize;
+          flat.set(data.subarray(srcOff, srcOff + bandSize), b * bandSize);
+        }
+        samplePixels = flat;
+        const ds = t.rasterFromArray(
+          flat,
+          cols,
+          rows,
+          new Float64Array(geoTransform),
+          crs,
+          NaN,
+        );
         try {
-          const stats = await currentScene.cogSource.statistics({ maxSize: 256 });
-          const bandStats = bidx.map((b) => stats[`b${b}`]).filter(Boolean);
-          if (bandStats.length > 0) {
-            const lo = Math.min(...bandStats.map((s) => s.percentile_2 ?? s.min ?? 0));
-            const hi = Math.max(...bandStats.map((s) => s.percentile_98 ?? s.max ?? 1));
-            if (Number.isFinite(lo) && Number.isFinite(hi) && hi > lo) {
-              $("hcp-vmin").value = Number(lo.toPrecision(4));
-              $("hcp-vmax").value = Number(hi.toPrecision(4));
-              protocolState.render.min = lo;
-              protocolState.render.max = hi;
+          cogBytes = ds.toBytes("scene.tif", { format: "COG", compress: "DEFLATE" });
+        } finally {
+          ds.free();
+        }
+      } else {
+        // terrio-js SpectralCube
+        const sub = currentScene.cube.selectBandIndices(bandIndices);
+        try {
+          samplePixels = sub.read();
+          const gt = sub.geoTransform;
+          const crs = sub.crs || "EPSG:4326";
+          if (gt && gt.length === 6) {
+            const ds = t.rasterFromArray(
+              samplePixels,
+              sub.cols,
+              sub.rows,
+              new Float64Array(gt),
+              crs,
+              NaN,
+            );
+            try {
+              cogBytes = ds.toBytes("scene.tif", { format: "COG", compress: "DEFLATE" });
+            } finally {
+              ds.free();
             }
+          } else {
+            cogBytes = sub.toGeotiffBytes();
           }
-        } catch {
-          // keep user rescale
+        } finally {
+          sub.free();
         }
       }
 
-      if (fitBounds) {
-        attachMapRaster(currentScene.cogSource.boundsLonLat);
+      if (autoStretch && samplePixels) {
+        const [lo, hi] = computePercentiles(samplePixels);
+        $("hcp-vmin").value = Number(lo.toPrecision(4));
+        $("hcp-vmax").value = Number(hi.toPrecision(4));
+      }
+
+      currentCogBytes = cogBytes;
+      $("hcp-download-tif").disabled = false;
+
+      const cogSrc = await cogTiler.openCog(cogBytes);
+      if (gen !== generation || rGen !== renderGeneration) return;
+      protocolState.cogSource = cogSrc;
+      const style = readStyleOptions();
+      protocolState.render = {
+        ...style,
+        bidx: bandIndices.length === 3 ? [1, 2, 3] : [1],
+      };
+
+      if (fitBounds || !map.getSource(SOURCE_ID)) {
+        attachMapRaster(cogSrc.boundsLonLat);
       } else {
         refreshTiles();
       }
-      return;
-    }
-
-    // Hyperspectral cube (synthetic or terrio-js SpectralCube): export selected 1 or 3 bands to COG
-    const bandIndices =
-      currentMode === "rgb" && currentScene.bands >= 3
-        ? [
-            Number($("hcp-band-r").value),
-            Number($("hcp-band-g").value),
-            Number($("hcp-band-b").value),
-          ]
-        : [Number($("hcp-band-single").value)];
-
-    setStatus("Encoding selected bands to in-memory COG...", false);
-    const t = await loadTerrio();
-    if (gen !== generation || rGen !== renderGeneration) return;
-
-    let cogBytes;
-    let samplePixels;
-    if (currentScene.kind === "synthetic") {
-      const { rows, cols, data, geoTransform, crs } = currentScene;
-      const bandSize = rows * cols;
-      const flat = new Float32Array(bandIndices.length * bandSize);
-      for (let b = 0; b < bandIndices.length; b++) {
-        const srcOff = bandIndices[b] * bandSize;
-        flat.set(data.subarray(srcOff, srcOff + bandSize), b * bandSize);
-      }
-      samplePixels = flat;
-      const ds = t.rasterFromArray(
-        flat,
-        cols,
-        rows,
-        new Float64Array(geoTransform),
-        crs,
-        NaN,
-      );
-      try {
-        cogBytes = ds.toBytes("scene.tif", { format: "COG", compress: "DEFLATE" });
-      } finally {
-        ds.free();
-      }
-    } else {
-      // terrio-js SpectralCube
-      const sub = currentScene.cube.selectBandIndices(bandIndices);
-      try {
-        samplePixels = sub.read();
-        const gt = sub.geoTransform;
-        const crs = sub.crs || "EPSG:4326";
-        if (gt && gt.length === 6) {
-          const ds = t.rasterFromArray(
-            samplePixels,
-            sub.cols,
-            sub.rows,
-            new Float64Array(gt),
-            crs,
-            NaN,
-          );
-          try {
-            cogBytes = ds.toBytes("scene.tif", { format: "COG", compress: "DEFLATE" });
-          } finally {
-            ds.free();
-          }
-        } else {
-          cogBytes = sub.toGeotiffBytes();
-        }
-      } finally {
-        sub.free();
+      setStatus(`Ready: ${currentScene.name} (${currentScene.bands} bands, ${currentScene.rows}x${currentScene.cols})`, false);
+    } catch (e) {
+      if (gen === generation && rGen === renderGeneration) {
+        setStatus(`Render failed: ${errMsg(e)}`, true);
       }
     }
-
-    if (autoStretch && samplePixels) {
-      const [lo, hi] = computePercentiles(samplePixels);
-      $("hcp-vmin").value = Number(lo.toPrecision(4));
-      $("hcp-vmax").value = Number(hi.toPrecision(4));
-    }
-
-    currentCogBytes = cogBytes;
-    $("hcp-download-tif").disabled = false;
-
-    const cogSrc = await cogTiler.openCog(cogBytes);
-    if (gen !== generation || rGen !== renderGeneration) return;
-    protocolState.cogSource = cogSrc;
-    const style = readStyleOptions();
-    protocolState.render = {
-      ...style,
-      bidx: bandIndices.length === 3 ? [1, 2, 3] : [1],
-    };
-
-    if (fitBounds || !map.getSource(SOURCE_ID)) {
-      attachMapRaster(cogSrc.boundsLonLat);
-    } else {
-      refreshTiles();
-    }
-    setStatus(`Ready: ${currentScene.name} (${currentScene.bands} bands, ${currentScene.rows}x${currentScene.cols})`, false);
   }
 
   /**
@@ -562,6 +571,7 @@
 
     // Seed two comparison points so visitors immediately see contrasting spectra
     await samplePointAt(-90.07, 29.30, "Algal Bloom");
+    if (gen !== generation) return;
     await samplePointAt(-89.91, 29.31, "Turbid Plume");
   }
 
@@ -737,6 +747,7 @@
 
   async function samplePointAt(lng, lat, customLabel) {
     if (!currentScene) return;
+    const gen = generation;
     let xValues = null;
     let yValues = null;
     let xUnit = "Wavelength (nm)";
@@ -767,6 +778,7 @@
         }
       } else if (currentScene.kind === "direct-cog") {
         const res = await currentScene.cogSource.point(lng, lat);
+        if (gen !== generation || !currentScene) return;
         if (!res || res.outside) {
           setStatus(`Clicked (${lat.toFixed(4)}, ${lng.toFixed(4)}) is outside raster bounds.`, false);
           return;
@@ -776,11 +788,13 @@
         xUnit = "Band Index";
       }
     } catch (e) {
-      setStatus(`Could not extract spectrum at (${lat.toFixed(4)}, ${lng.toFixed(4)}): ${errMsg(e)}`, true);
+      if (gen === generation) {
+        setStatus(`Could not extract spectrum at (${lat.toFixed(4)}, ${lng.toFixed(4)}): ${errMsg(e)}`, true);
+      }
       return;
     }
 
-    if (!yValues || yValues.length === 0) return;
+    if (gen !== generation || !currentScene || !yValues || yValues.length === 0) return;
 
     const color = PALETTE[spectra.length % PALETTE.length];
     const label = customLabel
@@ -796,8 +810,8 @@
       markers.push(marker);
     }
 
-    $("hcp-clear-spectra").disabled = false;
-    $("hcp-export-csv").disabled = false;
+    if ($("hcp-clear-spectra")) $("hcp-clear-spectra").disabled = false;
+    if ($("hcp-export-csv")) $("hcp-export-csv").disabled = false;
     drawChart();
     renderLegend();
   }
@@ -972,7 +986,8 @@
     const n = spectra[0].xValues.length;
     const rows = [header];
     for (let i = 0; i < n; i++) {
-      const vals = [spectra[0].xValues[i]];
+      const xVal = spectra[0].xValues[i];
+      const vals = [Number.isFinite(xVal) ? xVal : ""];
       for (const s of spectra) {
         const v = s.yValues[i];
         vals.push(Number.isFinite(v) ? v : "");
@@ -1051,6 +1066,7 @@
         void loadSyntheticCoastalSample();
       });
     } catch (e) {
+      delete root.dataset.ready;
       setStatus(`Failed to initialize MapLibre: ${errMsg(e)}`, true);
       return;
     }
@@ -1062,7 +1078,10 @@
     });
 
     $("hcp-file").addEventListener("change", (e) => {
-      if (e.target.files && e.target.files[0]) void openLocalFile(e.target.files[0]);
+      if (e.target.files && e.target.files[0]) {
+        void openLocalFile(e.target.files[0]);
+        e.target.value = "";
+      }
     });
 
     const drop = $("hcp-drop");
