@@ -17,6 +17,7 @@ try:
 except ImportError:
     moe_vae = None
 
+from ._pace_water_quality_viz import viz_pace_water_quality
 from .emit import extract_emit_l2w
 from .emit_water_quality import (
     predict_emit_acdom,
