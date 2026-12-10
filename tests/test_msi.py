@@ -125,3 +125,34 @@ def test_incomplete_existing_safe_is_not_overwritten(monkeypatch, tmp_path):
     with pytest.raises(FileExistsError, match="Incomplete SAFE"):
         download_msi(SCENE, tmp_path, access_token="test-token")
     get.assert_not_called()
+
+
+def test_corrupt_member_payload_has_clear_error(tmp_path):
+    archive = tmp_path / "crc.zip"
+    payload = b"<manifest-payload/>"
+    with ZipFile(archive, "w") as zipped:
+        zipped.writestr(f"{SCENE}.SAFE/manifest.safe", payload)
+    data = bytearray(archive.read_bytes())
+    data[data.index(payload)] ^= 0xFF
+    archive.write_bytes(bytes(data))
+    with pytest.raises(ValueError, match="not a valid zip"):
+        msi._extract_safe(archive, tmp_path / "staging", f"{SCENE}.SAFE")
+
+
+def test_concurrent_download_of_same_scene_returns_existing(monkeypatch, tmp_path):
+    monkeypatch.setattr(msi, "_product_id", lambda name: PRODUCT)
+
+    def save_archive(url, token, path):
+        # Another call finishes the same scene while this one downloads.
+        finished = tmp_path / f"{SCENE}.SAFE"
+        finished.mkdir()
+        (finished / "manifest.safe").write_text("<manifest/>")
+        with ZipFile(path, "w") as zipped:
+            zipped.writestr(f"{SCENE}.SAFE/manifest.safe", "<manifest/>")
+            zipped.writestr(f"{SCENE}.SAFE/extra.xml", "<extra/>")
+
+    monkeypatch.setattr(msi, "_download_archive", save_archive)
+    directory = download_msi(SCENE, tmp_path, access_token="test-token")
+    assert directory == tmp_path / f"{SCENE}.SAFE"
+    assert (directory / "manifest.safe").is_file()
+    assert not [p for p in tmp_path.iterdir() if p.name.startswith(".msi-")]

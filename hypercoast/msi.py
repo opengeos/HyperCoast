@@ -157,23 +157,26 @@ def _extract_safe(archive: Path, staging: Path, name: str) -> Path:
             paths, or lacks the SAFE manifest.
     """
     try:
-        zipped = ZipFile(archive)
+        with ZipFile(archive) as zipped:
+            for member in zipped.infolist():
+                parts = PurePosixPath(member.filename).parts
+                if (
+                    not parts
+                    or parts[0] != name
+                    or ".." in parts
+                    or "\\" in member.filename
+                    or ":" in member.filename
+                ):
+                    raise ValueError(
+                        "Unexpected path in the Copernicus product archive."
+                    )
+            zipped.extractall(staging)
     except BadZipFile as error:
+        # Raised on open for a broken archive and during extraction for a
+        # member whose payload fails its CRC check.
         raise ValueError(
             "The Copernicus download is not a valid zip archive."
         ) from error
-    with zipped:
-        for member in zipped.infolist():
-            parts = PurePosixPath(member.filename).parts
-            if (
-                not parts
-                or parts[0] != name
-                or ".." in parts
-                or "\\" in member.filename
-                or ":" in member.filename
-            ):
-                raise ValueError("Unexpected path in the Copernicus product archive.")
-        zipped.extractall(staging)
     path = staging / name
     if not (path / "manifest.safe").is_file():
         raise ValueError("The downloaded SAFE does not contain its manifest.")
@@ -185,6 +188,9 @@ def download_msi(
 ) -> Path:
     """Download one Sentinel-2 MSI Level-1C scene by its full product name.
 
+    This function only downloads data. It does not run atmospheric correction
+    or water-quality inference.
+
     Args:
         scene_name: Copernicus product name, with or without the .SAFE suffix.
         out_dir: Directory in which to store the extracted SAFE product.
@@ -195,8 +201,10 @@ def download_msi(
     Returns:
         Path to the extracted .SAFE directory.
 
-    This function only downloads data. It does not run atmospheric correction
-    or water-quality inference.
+    Raises:
+        ValueError: If the name is invalid, credentials are missing, or the
+            catalogue lookup, download or archive validation fails.
+        FileExistsError: If an incomplete SAFE directory already exists.
     """
     stem = scene_name.strip().removesuffix(".SAFE")
     if not _SCENE.fullmatch(stem):
