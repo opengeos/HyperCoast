@@ -192,3 +192,13 @@ def test_clear_errors_for_missing_coords_and_antimeridian_extent():
     ]
     with pytest.raises(ValueError, match="explicit regional bounds"):
         viz_pace_water_quality(*crossing)
+
+
+def test_reject_1d_coordinates():
+    da = xr.DataArray(
+        np.ones((2, 2)),
+        dims=("latitude", "longitude"),
+        coords={"latitude": [30.0, 30.01], "longitude": [-90.0, -89.99]},
+    )
+    with pytest.raises(ValueError, match="2D longitude and latitude"):
+        viz_pace_water_quality(da, da, da)

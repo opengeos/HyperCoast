@@ -179,7 +179,12 @@ def viz_pace_water_quality(
     vmin = tuple(np.broadcast_to(vmin, 3))
     vmax = tuple(np.broadcast_to(vmax, 3))
     for layer in (chla, tss, acdom):
-        if "longitude" not in layer.coords or "latitude" not in layer.coords:
+        if (
+            "longitude" not in layer.coords
+            or "latitude" not in layer.coords
+            or layer.longitude.ndim != 2
+            or layer.latitude.ndim != 2
+        ):
             raise ValueError(
                 "Each prediction needs 2D longitude and latitude coordinates."
             )
