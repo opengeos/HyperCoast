@@ -1145,8 +1145,10 @@ def run_acolite(
     rgb_rhos: bool = True,
     map_l2w: bool = True,
     verbose: bool = True,
+    *,
+    emit_l2w: bool = False,
     **kwargs: Any,
-) -> None:
+) -> Optional[str]:
     """
     Runs the Acolite software for atmospheric correction and water quality retrieval.
     For more information, see the Acolite manual https://github.com/acolite/acolite/releases
@@ -1167,15 +1169,35 @@ def run_acolite(
         rgb_rhos (bool, optional): Flag to generate RGB images using rhos. Defaults to True.
         map_l2w (bool, optional): Flag to map L2W products. Defaults to True.
         verbose (bool, optional): If True, prints the command output; otherwise, suppresses it. Defaults to True.
+        emit_l2w (bool): Use the EMIT aquatic workflow and return its L2W path.
+            Requires an EMIT L1B RAD file and its adjacent OBS file. In this mode,
+            acolite_dir may also be the executable path, and settings_file is an
+            optional settings template. Use ACOLITE 20251013.0 to reproduce the
+            tutorial. The function does not install or replace ACOLITE.
         **kwargs (Any): Additional command line arguments to pass to acolite. Such as
             --l2w_export_geotiff, --merge_tiles, etc.
 
     Returns:
-        None: This function does not return a value. It executes the Acolite software.
+        Optional[str]: The EMIT L2W path if emit_l2w is True; otherwise None.
 
     Example:
-        >>> run_acolite("/path/to/acolite", input_file="/path/to/inputfile", output="/path/to/output")
+        >>> run_acolite("/path/to/acolite", input_file="/path/to/inputfile", out_dir="/path/to/output")
+        >>> l2w = run_acolite("/path/to/acolite", input_file="EMIT_L1B_RAD_scene.nc",
+        ...                   out_dir="emit-output", emit_l2w=True)
     """
+
+    if emit_l2w:
+        from ._acolite_emit import run_emit_l2w
+
+        if kwargs or (polygon, l2w_parameters, rgb_rhot, rgb_rhos, map_l2w) != (
+            None,
+            None,
+            True,
+            True,
+            True,
+        ):
+            raise ValueError("Use settings_file for overrides in EMIT L2W mode.")
+        return run_emit_l2w(acolite_dir, settings_file, input_file, out_dir, verbose)
 
     import subprocess
     from datetime import datetime
