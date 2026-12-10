@@ -141,6 +141,64 @@ def _can_use_terrio_emit_cube(
     return True
 
 
+def extract_emit_l2w(
+    dataset, latitude, longitude, *, max_distance_m=130, return_plot=False, **kwargs
+):
+    """Extract native Rrs at the nearest pixel of an ACOLITE EMIT L2W swath.
+
+    Args:
+        dataset: Dataset from read_emit_l2w, or a local L2W NetCDF path.
+        latitude: Requested latitude in degrees.
+        longitude: Requested longitude in degrees.
+        max_distance_m: Maximum distance from the requested point to a pixel center.
+        return_plot: Plot the extracted spectrum instead of returning the DataArray.
+        **kwargs: Extra options passed to the xarray line plot.
+
+    Returns:
+        The native Rrs DataArray (sr^-1), or xarray's plot result. Missing
+        values remain missing; there is no interpolation or averaging.
+
+    Raises:
+        ValueError: If the coordinates are invalid, geolocation is missing,
+            or no pixel center is within max_distance_m.
+    """
+    if not np.isfinite(latitude) or not -90 <= latitude <= 90:
+        raise ValueError("latitude must be between -90 and 90 degrees.")
+    if not np.isfinite(longitude):
+        raise ValueError("longitude must be finite.")
+    if not np.isfinite(max_distance_m) or max_distance_m <= 0:
+        raise ValueError("max_distance_m must be finite and positive.")
+
+    if isinstance(dataset, (str, os.PathLike)):
+        with read_emit_l2w(dataset) as source:
+            spectrum = extract_emit_l2w(
+                source, latitude, longitude, max_distance_m=max_distance_m
+            )
+    else:
+        lat = np.asarray(dataset.lat.transpose("y", "x"))
+        lon = np.asarray(dataset.lon.transpose("y", "x"))
+        valid = np.isfinite(lat) & np.isfinite(lon) & (np.abs(lat) <= 90)
+        if not np.any(valid):
+            raise ValueError("The L2W scene has no valid pixel coordinates.")
+        dlat = np.deg2rad(lat - latitude)
+        dlon = np.deg2rad((lon - longitude + 180) % 360 - 180)
+        hav = np.sin(dlat / 2) ** 2 + (
+            np.cos(np.deg2rad(lat))
+            * np.cos(np.deg2rad(latitude))
+            * np.sin(dlon / 2) ** 2
+        )
+        y, x = np.unravel_index(np.argmin(np.where(valid, hav, np.inf)), lat.shape)
+        distance = float(12_742_000 * np.arcsin(np.sqrt(np.clip(hav[y, x], 0, 1))))
+        if distance > max_distance_m:
+            raise ValueError(f"No L2W pixel center within {max_distance_m:g} m.")
+        spectrum = dataset.Rrs.isel(y=y, x=x).load().assign_coords(distance_m=distance)
+
+    if return_plot:
+        kwargs.setdefault("x", "wavelength")
+        return spectrum.plot.line(**kwargs)
+    return spectrum
+
+
 def read_emit_l2w(
     filepath: Union[str, os.PathLike],
     wavelengths=None,
