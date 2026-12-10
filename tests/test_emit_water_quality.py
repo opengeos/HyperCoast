@@ -1,95 +1,93 @@
 # SPDX-FileCopyrightText: 2026 Qiusheng Wu <giswqs@gmail.com>
-#
+# SPDX-FileCopyrightText: 2026 Bingqing Liu
 # SPDX-License-Identifier: MIT
 
-"""Tests for the optional EMIT water-quality prediction bridge."""
+"""Public EMIT API and model cache tests."""
 
-import sys
-import types
+import hashlib
+import io
+from urllib.error import HTTPError
+from zipfile import ZipFile
 
 import pytest
 
 import hypercoast
 from hypercoast import emit_water_quality
+from hypercoast._emit_inference import assets
 
-FUNCTIONS = (
-    "predict_emit_water_quality",
-    "predict_emit_chla",
-    "predict_emit_tss",
-    "predict_emit_acdom",
+
+@pytest.mark.parametrize(
+    ("name", "product"),
+    [
+        ("predict_emit_water_quality", None),
+        ("predict_emit_chla", "chla"),
+        ("predict_emit_tss", "tss"),
+        ("predict_emit_acdom", "acdom"),
+    ],
 )
+def test_public_prediction_functions(monkeypatch, name, product):
+    def fake(l2w, *, output_dir, product=None):
+        return l2w, output_dir, product
 
-
-def _fake_backend(names):
-    """Return a stand-in backend module that records how it was called.
-
-    Args:
-        names (Iterable[str]): Names of the prediction functions to provide.
-
-    Returns:
-        types.ModuleType: A module whose functions return their own name and
-            the arguments they received.
-    """
-    module = types.ModuleType("coastal_water_quality")
-    for name in names:
-
-        def function(l2w, *, output_dir=None, _name=name):
-            return _name, l2w, output_dir
-
-        setattr(module, name, function)
-    return module
-
-
-@pytest.mark.parametrize("name", FUNCTIONS)
-def test_exported_at_top_level(name):
-    """Each prediction function is reachable from the package namespace."""
-    assert getattr(hypercoast, name) is getattr(emit_water_quality, name)
-
-
-@pytest.mark.parametrize("name", FUNCTIONS)
-def test_forwards_to_matching_backend_function(monkeypatch, name):
-    """Each function passes its arguments to the backend function of the same name."""
-    monkeypatch.setitem(sys.modules, "coastal_water_quality", _fake_backend(FUNCTIONS))
-    function = getattr(emit_water_quality, name)
-
-    assert function("scene_L2W.nc") == (name, "scene_L2W.nc", None)
-    assert function("scene_L2W.nc", output_dir="out") == (name, "scene_L2W.nc", "out")
-
-
-def test_output_dir_is_keyword_only(monkeypatch):
-    """A positional output directory is rejected."""
-    monkeypatch.setitem(sys.modules, "coastal_water_quality", _fake_backend(FUNCTIONS))
-
-    with pytest.raises(TypeError):
-        emit_water_quality.predict_emit_chla("scene_L2W.nc", "out")
-
-
-def test_missing_backend_gives_install_hint(monkeypatch):
-    """Without the backend, the error says how to install it."""
-    # A None entry makes the import machinery raise ModuleNotFoundError.
-    monkeypatch.setitem(sys.modules, "coastal_water_quality", None)
-
-    with pytest.raises(ImportError, match="pip install"):
-        emit_water_quality.predict_emit_chla("scene_L2W.nc")
-
-
-def test_backend_missing_dependency_is_not_masked(monkeypatch):
-    """A missing dependency of the backend surfaces as itself, not as an install hint."""
-
-    def fail(name):
-        raise ModuleNotFoundError("No module named 'torch'", name="torch")
-
-    monkeypatch.setattr(emit_water_quality, "import_module", fail)
-
-    with pytest.raises(ModuleNotFoundError, match="torch"):
-        emit_water_quality.predict_emit_chla("scene_L2W.nc")
-
-
-def test_outdated_backend_gives_upgrade_hint(monkeypatch):
-    """A backend without the requested function asks for an upgrade."""
-    monkeypatch.setitem(
-        sys.modules, "coastal_water_quality", _fake_backend(["predict_emit_chla"])
+    monkeypatch.setattr(emit_water_quality, "_predict", fake)
+    function = getattr(hypercoast, name)
+    assert function is getattr(emit_water_quality, name)
+    assert function("scene_L2W.nc") == ("scene_L2W.nc", None, product)
+    assert function("scene_L2W.nc", output_dir="out") == (
+        "scene_L2W.nc",
+        "out",
+        product,
     )
+    with pytest.raises(TypeError):
+        function("scene_L2W.nc", "out")
 
-    with pytest.raises(ImportError, match="--force-reinstall"):
-        emit_water_quality.predict_emit_tss("scene_L2W.nc")
+
+def test_cache_reuse_and_repair(tmp_path, monkeypatch):
+    payload = b"example"
+    name = "TSS/scaler.pt"
+    mem = io.BytesIO()
+    with ZipFile(mem, "w") as z:
+        z.writestr(name, payload)
+    bundle = mem.getvalue()
+    calls = []
+
+    def fetch(url, limit):
+        calls.append(url)
+        return bundle
+
+    monkeypatch.setenv("HYPERCOAST_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(assets, "_HASHES", {name: hashlib.sha256(payload).hexdigest()})
+    monkeypatch.setattr(assets, "_ARCHIVE_HASH", hashlib.sha256(bundle).hexdigest())
+    monkeypatch.setattr(assets, "_get", fetch)
+    path = assets.get_artifacts() / name
+    assert path.read_bytes() == payload
+    assets.get_artifacts()
+    assert len(calls) == 1
+    path.write_bytes(b"changed")
+    assets.get_artifacts()
+    assert path.read_bytes() == payload
+    assert len(calls) == 2
+
+
+def test_unpublished_release_uses_pinned_source(tmp_path, monkeypatch):
+    payload = b"example"
+    name = "TSS/scaler.pt"
+
+    def fetch(url, limit):
+        if url == assets._RELEASE:
+            raise HTTPError(url, 404, "not found", None, None)
+        assert url == assets._SOURCE + name
+        return payload
+
+    monkeypatch.setenv("HYPERCOAST_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(assets, "_HASHES", {name: hashlib.sha256(payload).hexdigest()})
+    monkeypatch.setattr(assets, "_get", fetch)
+    assert (assets.get_artifacts() / name).read_bytes() == payload
+
+
+def test_bad_archive_is_rejected(tmp_path, monkeypatch):
+    monkeypatch.setenv("HYPERCOAST_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(assets, "_get", lambda url, limit: b"unexpected")
+    with pytest.raises(RuntimeError, match="archive checksum"):
+        assets.get_artifacts()
+    assert not list(tmp_path.iterdir())
