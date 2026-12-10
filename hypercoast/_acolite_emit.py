@@ -30,9 +30,33 @@ l2w_mask_negative_wave_range=420,730
 l2w_mask_smooth=True
 """
 
+_SCRUB_PREFIXES = ("CONDA", "GDAL_", "PROJ_", "PYTHON", "QT_", "TCL_", "TK_")
+_SCRUB_NAMES = {"LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "QTDIR"}
+
 
 def run_emit_l2w(acolite_location, settings_file, input_file, out_dir, verbose):
-    """Run the validated tutorial settings without changing the generic runner."""
+    """Run ACOLITE on an EMIT L1B scene with the validated L2W settings.
+
+    Args:
+        acolite_location (str | Path): ACOLITE install folder or the path to the
+            ACOLITE executable itself.
+        settings_file (str | Path | None): Optional settings template. It must
+            not set ``inputfile`` or ``output``. Defaults to ``EMIT_SETTINGS``.
+        input_file (str | Path): Path to an ``EMIT_L1B_RAD_*.nc`` file whose
+            matching ``EMIT_L1B_OBS_*.nc`` file sits in the same folder.
+        out_dir (str | Path): Output folder. It must not exist yet.
+        verbose (bool): If True, stream ACOLITE output to the console;
+            otherwise write it to ``acolite.log`` in ``out_dir``.
+
+    Returns:
+        str: Path to the single L2W NetCDF file ACOLITE produced.
+
+    Raises:
+        ValueError: If the inputs or the settings template are invalid.
+        FileNotFoundError: If the OBS file or the ACOLITE executable is missing.
+        FileExistsError: If ``out_dir`` already exists.
+        RuntimeError: If ACOLITE fails or does not produce exactly one L2W file.
+    """
     if not input_file or not out_dir:
         raise ValueError("EMIT L2W mode requires input_file and a new out_dir.")
     rad = Path(input_file).expanduser().resolve()
@@ -68,21 +92,37 @@ def run_emit_l2w(acolite_location, settings_file, input_file, out_dir, verbose):
     settings = out / "run_settings.txt"
     settings.write_text(f"inputfile={rad}\noutput={out}\n{template}", encoding="utf-8")
 
+    # ACOLITE ships as a frozen (PyInstaller) app with its own Python, GDAL,
+    # PROJ and Qt/Tk. Variables inherited from a conda or QGIS session (for
+    # example PYTHONPATH, PYTHONHOME, GDAL_DATA, PROJ_LIB, QT_PLUGIN_PATH or
+    # LD_LIBRARY_PATH) can make it load mismatched libraries, so drop them.
     env = os.environ.copy()
     for key in list(env):
-        if key.startswith(("CONDA", "GDAL", "PROJ", "PYTHON", "QT", "TCL", "TK")):
+        if key.startswith(_SCRUB_PREFIXES) or key in _SCRUB_NAMES:
             env.pop(key, None)
     if os.name == "nt":
         windows = Path(env.get("SYSTEMROOT", r"C:\Windows"))
         env["PATH"] = os.pathsep.join((str(windows / "System32"), str(windows)))
-    subprocess.run(
-        [str(executable), "--cli", "--settings", str(settings)],
-        cwd=executable.parent,
-        env=env,
-        stdout=None if verbose else subprocess.DEVNULL,
-        stderr=None if verbose else subprocess.DEVNULL,
-        check=True,
-    )
+    command = [str(executable), "--cli", "--settings", str(settings)]
+    if verbose:
+        result = subprocess.run(command, cwd=executable.parent, env=env, check=False)
+    else:
+        log = out / "acolite.log"
+        with open(log, "w", encoding="utf-8") as handle:
+            result = subprocess.run(
+                command,
+                cwd=executable.parent,
+                env=env,
+                stdout=handle,
+                stderr=subprocess.STDOUT,
+                check=False,
+            )
+    if result.returncode != 0:
+        detail = "" if verbose else f" See {out / 'acolite.log'} for its output."
+        raise RuntimeError(
+            f"ACOLITE exited with status {result.returncode}.{detail} "
+            f"Remove {out} before retrying."
+        )
     products = sorted(out.glob("*_L2W.nc"))
     if len(products) != 1:
         raise RuntimeError(
