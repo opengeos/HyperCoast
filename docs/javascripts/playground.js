@@ -124,27 +124,48 @@
     return terrioPromise;
   }
 
+  // Valid 1x1 transparent PNG returned when a tile is outside bounds or unavailable
+  const TRANSPARENT_PNG = new Uint8Array([
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0,
+    0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 10, 73, 68, 65, 84, 120,
+    156, 99, 0, 1, 0, 0, 5, 0, 1, 13, 10, 45, 180, 0, 0, 0, 0, 73, 69, 78, 68,
+    174, 66, 96, 130,
+  ]);
+
+  function freeCogSource(src) {
+    if (src && typeof src.free === "function") {
+      try {
+        src.free();
+      } catch {
+        // ignore double free
+      }
+    }
+  }
+
   function registerProtocol(ml) {
     if (protocolRegistered) return;
-    ml.addProtocol(PROTOCOL, async (params) => {
+    ml.addProtocol(PROTOCOL, async (params, abortController) => {
+      if (abortController && abortController.signal && abortController.signal.aborted) {
+        return { data: TRANSPARENT_PNG };
+      }
       const prefix = `${PROTOCOL}://`;
       if (!params.url.startsWith(prefix) || !protocolState.cogSource) {
-        return { data: new Uint8Array() };
+        return { data: TRANSPARENT_PNG };
       }
       const parts = params.url.slice(prefix.length).split("/");
-      if (parts.length !== 4) return { data: new Uint8Array() };
+      if (parts.length !== 4) return { data: TRANSPARENT_PNG };
       const z = Number(parts[1]);
       const x = Number(parts[2]);
       const y = Number(parts[3]);
       if (!Number.isInteger(z) || !Number.isInteger(x) || !Number.isInteger(y)) {
-        return { data: new Uint8Array() };
+        return { data: TRANSPARENT_PNG };
       }
       try {
         const png = await protocolState.cogSource.renderTilePNG(z, x, y, protocolState.render);
         return { data: png };
       } catch (e) {
         console.error("hc-cog tile error:", e);
-        return { data: new Uint8Array() };
+        return { data: TRANSPARENT_PNG };
       }
     });
     protocolRegistered = true;
@@ -157,6 +178,12 @@
       } catch {
         // ignore double free
       }
+    }
+    if (protocolState.cogSource) {
+      freeCogSource(protocolState.cogSource);
+    }
+    if (currentScene && currentScene.cogSource && currentScene.cogSource !== protocolState.cogSource) {
+      freeCogSource(currentScene.cogSource);
     }
     currentScene = null;
     currentCogBytes = null;
@@ -448,7 +475,13 @@
       $("hcp-download-tif").disabled = false;
 
       const cogSrc = await cogTiler.openCog(cogBytes);
-      if (gen !== generation || rGen !== renderGeneration) return;
+      if (gen !== generation || rGen !== renderGeneration) {
+        freeCogSource(cogSrc);
+        return;
+      }
+      if (protocolState.cogSource && protocolState.cogSource !== currentScene.cogSource) {
+        freeCogSource(protocolState.cogSource);
+      }
       protocolState.cogSource = cogSrc;
       const style = readStyleOptions();
       protocolState.render = {
@@ -649,6 +682,31 @@
     }
   }
 
+  function buildTerrioCubeScene(cube, filename) {
+    try {
+      const wavelengths = Array.from(cube.wavelengthsNm || []);
+      const info = cube.info();
+      return {
+        kind: "terrio-cube",
+        name: filename,
+        sensor: cube.sensor,
+        bands: cube.bands,
+        rows: cube.rows,
+        cols: cube.cols,
+        wavelengths: wavelengths.length === cube.bands ? wavelengths : null,
+        cube,
+        info,
+      };
+    } catch (err) {
+      try {
+        cube.free();
+      } catch {
+        // ignore double free
+      }
+      throw err;
+    }
+  }
+
   async function openBytesScene(bytes, filename, gen) {
     const sensorOverride = $("hcp-sensor").value || undefined;
     const lower = filename.toLowerCase();
@@ -667,44 +725,38 @@
       if (gen !== generation) return;
       const opts = sensorOverride ? { sensor: sensorOverride } : {};
       const cube = t.openHyperspectral(bytes, filename, opts);
+      const nextScene = buildTerrioCubeScene(cube, filename);
       releaseScene();
-      const wavelengths = Array.from(cube.wavelengthsNm || []);
-      currentScene = {
-        kind: "terrio-cube",
-        name: filename,
-        sensor: cube.sensor,
-        bands: cube.bands,
-        rows: cube.rows,
-        cols: cube.cols,
-        wavelengths: wavelengths.length === cube.bands ? wavelengths : null,
-        cube,
-        info: cube.info(),
-      };
+      currentScene = nextScene;
       openedAsHyperspectral = true;
     } else {
       // GeoTIFF/COG: try terrio hyperspectral auto-detection for known sensors, else cog-tiler-wasm directly
+      let hyperspectralErr = null;
       try {
         const t = await loadTerrio();
         if (gen !== generation) return;
         const cube = t.openHyperspectral(bytes, filename, {});
+        const nextScene = buildTerrioCubeScene(cube, filename);
         releaseScene();
-        const wavelengths = Array.from(cube.wavelengthsNm || []);
-        currentScene = {
-          kind: "terrio-cube",
-          name: filename,
-          sensor: cube.sensor,
-          bands: cube.bands,
-          rows: cube.rows,
-          cols: cube.cols,
-          wavelengths: wavelengths.length === cube.bands ? wavelengths : null,
-          cube,
-          info: cube.info(),
-        };
+        currentScene = nextScene;
         openedAsHyperspectral = true;
-      } catch {
-        const cogTiler = await loadCogTiler();
-        if (gen !== generation) return;
-        const cogSource = await cogTiler.openCog(bytes);
+      } catch (hsErr) {
+        hyperspectralErr = hsErr;
+        console.debug("terrio hyperspectral auto-detect skipped; falling back to COG:", hsErr);
+        let cogSource;
+        try {
+          const cogTiler = await loadCogTiler();
+          if (gen !== generation) return;
+          cogSource = await cogTiler.openCog(bytes);
+        } catch (cogErr) {
+          throw new Error(
+            `COG reader failed (${errMsg(cogErr)}); hyperspectral reader error: ${errMsg(hyperspectralErr)}`,
+          );
+        }
+        if (gen !== generation) {
+          freeCogSource(cogSource);
+          return;
+        }
         releaseScene();
         const info = cogSource.info();
         const bands = Number(info.count || (cogSource.levels[0] && cogSource.levels[0].bands) || 1);
@@ -1010,7 +1062,7 @@
     const a = document.createElement("a");
     a.href = url;
     const stem = (currentScene && currentScene.name ? currentScene.name : "hypercoast").replace(/\.[^.]+$/, "");
-    a.download = `${stem}_composite.tif`;
+    a.download = currentScene && currentScene.kind === "direct-cog" ? `${stem}.tif` : `${stem}_composite.tif`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
