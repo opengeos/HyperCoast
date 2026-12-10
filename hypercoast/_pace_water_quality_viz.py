@@ -157,8 +157,10 @@ def viz_pace_water_quality(
             normalized to -180..180.
         figsize: Matplotlib figure size.
         cmap: Retrieval colormap. Missing retrievals are always transparent.
-        vmin: Lower color limits for (Chl-a, TSS, aCDOM).
-        vmax: Upper color limits for (Chl-a, TSS, aCDOM), in mg m⁻³, g m⁻³
+        vmin: Lower color limits for (Chl-a, TSS, aCDOM), or one value for
+            all three.
+        vmax: Upper color limits for (Chl-a, TSS, aCDOM), or one value for
+            all three, in mg m⁻³, g m⁻³
             and m⁻¹. Values above saturate.
         backend: Optional I/O backend (``"terrio"`` or ``"legacy"``) used to
             read ``sfrefl``. Defaults to the active HyperCoast backend.
@@ -174,10 +176,13 @@ def viz_pace_water_quality(
     """
     import matplotlib.pyplot as plt
 
-    vmin = tuple(vmin)
-    vmax = tuple(vmax)
-    if len(vmin) != 3 or len(vmax) != 3:
-        raise ValueError("vmin and vmax must each have three values.")
+    vmin = tuple(np.broadcast_to(vmin, 3))
+    vmax = tuple(np.broadcast_to(vmax, 3))
+    for layer in (chla, tss, acdom):
+        if "longitude" not in layer.coords or "latitude" not in layer.coords:
+            raise ValueError(
+                "Each prediction needs 2D longitude and latitude coordinates."
+            )
     for layer in (tss, acdom):
         if (
             layer.dims != chla.dims
@@ -200,6 +205,11 @@ def viz_pace_water_quality(
         if bounds[0] == bounds[1] or bounds[2] == bounds[3]:
             raise ValueError(
                 "The predictions span a single row or column; pass explicit bounds."
+            )
+        if bounds[1] - bounds[0] >= 180:
+            raise ValueError(
+                "The predictions span 180 degrees of longitude or cross the "
+                "antimeridian; pass explicit regional bounds."
             )
     west, east, south, north = (float(b) for b in bounds)
     if west >= 180:

@@ -181,3 +181,14 @@ def test_west_bound_at_180_and_over_color():
         assert cmap.get_over() == pytest.approx(cmap(1.0))
     finally:
         plt.close(figure)
+
+
+def test_clear_errors_for_missing_coords_and_antimeridian_extent():
+    chla, tss, acdom = _layers()
+    with pytest.raises(ValueError, match="longitude and latitude"):
+        viz_pace_water_quality(chla.drop_vars("longitude"), tss, acdom)
+    crossing = [
+        x.assign_coords(longitude=x.longitude + 269.99) for x in (chla, tss, acdom)
+    ]
+    with pytest.raises(ValueError, match="explicit regional bounds"):
+        viz_pace_water_quality(*crossing)
