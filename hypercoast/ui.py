@@ -199,6 +199,20 @@ class SpectralWidget(widgets.HBox):
                     l2w_hit = layer["source"].pick(lat, lon, layer["max_distance_m"])
                     if l2w_hit is None:
                         return
+                    waves = np.asarray(layer["source"].wavelengths)
+                    stored = self._host_map._spectral_data.get("wavelength")
+                    if stored is not None and not np.array_equal(
+                        np.asarray(stored), waves
+                    ):
+                        # Spectra share one wavelength column; refuse to store
+                        # one on a different axis rather than mislabel it.
+                        with self._output_widget:
+                            self._output_widget.clear_output()
+                            print(
+                                "This layer's wavelengths differ from the spectra "
+                                "already collected. Click reset to start over."
+                            )
+                        return
                     row, col, _ = l2w_hit
                     lat, lon = (
                         float(field[row, col])
@@ -226,7 +240,6 @@ class SpectralWidget(widgets.HBox):
 
                 elif layer["hyper"] == "EMIT_L2W":
                     _, _, values = l2w_hit
-                    waves = layer["source"].wavelengths
                     da = xr.DataArray(
                         values, dims=["wavelength"], coords={"wavelength": waves}
                     )

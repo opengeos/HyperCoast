@@ -72,3 +72,97 @@ def test_pace_style_map_uses_the_shared_spectral_widget():
     before = set(m._spectral_data)
     m._interaction_callbacks(type="click", coordinates=[28.001, -93.999])
     assert set(m._spectral_data) == before
+
+
+def _write_l2w(path, rrs440=0.001):
+    """Write a 2x2 ACOLITE-style L2W NetCDF with two Rrs bands."""
+    with Dataset(path, "w") as ds:
+        ds.isodate = "2024-10-06T00:00:00"
+        for dim in ("y", "x"):
+            ds.createDimension(dim, 2)
+        for name, data in {
+            "lat": [[28.001, 28.001], [28, 28]],
+            "lon": [[-94, -93.999], [-94, -93.999]],
+            "Rrs_440": [[rrs440, np.nan], [0.002, 0.003]],
+            "Rrs_559": [[0.004, np.nan], [0.005, 0.006]],
+        }.items():
+            ds.createVariable(name, "f4", ("y", "x"))[:] = data
+    return path
+
+
+def test_file_backed_layer_works_in_the_shared_spectral_widget(tmp_path):
+    path = _write_l2w(tmp_path / "scene_L2W.nc")
+    m = hypercoast.Map()
+    m.add_emit_l2w(path, zoom_to_layer=False)
+    m.add("spectral", xlim=(400, 900))
+    m._interaction_callbacks(type="click", coordinates=[28.001, -94.0])
+    np.testing.assert_allclose(m._spectral_data["wavelength"], [440, 559])
+    np.testing.assert_allclose(m._spectral_data["(28.0010 -94.0000)"], [0.001, 0.004])
+
+
+def test_spectra_on_a_different_wavelength_axis_are_not_mixed(tmp_path):
+    import xarray as xr
+
+    path = _write_l2w(tmp_path / "scene_L2W.nc")
+    other = xr.Dataset(
+        {"Rrs": (("y", "x", "wavelength"), np.full((2, 2, 2), 0.002))},
+        coords={
+            "lat": (("y", "x"), [[28.001, 28.001], [28, 28]]),
+            "lon": (("y", "x"), [[-94, -93.999], [-94, -93.999]]),
+            "wavelength": [450, 560],
+        },
+    )
+    m = hypercoast.Map()
+    m.add_emit_l2w(path, layer_name="first", zoom_to_layer=False)
+    m.add_emit_l2w(other, layer_name="second", zoom_to_layer=False)
+    m.add("spectral", xlim=(400, 900))
+    from hypercoast.ui import SpectralWidget
+
+    widget = next(
+        c.widget
+        for c in m.controls
+        if isinstance(getattr(c, "widget", None), SpectralWidget)
+    )
+    layers = widget.children[0]
+    layers.value = "first"
+    m._interaction_callbacks(type="click", coordinates=[28.001, -94.0])
+    layers.value = "second"
+    m._interaction_callbacks(type="click", coordinates=[28.0, -93.999])
+    assert set(m._spectral_data) == {"wavelength", "(28.0010 -94.0000)"}
+
+
+def test_transposed_dataset_cube_matches_the_geolocation(tmp_path):
+    import xarray as xr
+
+    ds = xr.Dataset(
+        {
+            "Rrs": (
+                ("wavelength", "y", "x"),
+                [[[0.001, 0.002], [0.003, 0.004]], [[0.005, 0.006], [0.007, 0.008]]],
+            )
+        },
+        coords={
+            "lat": (("y", "x"), [[28.001, 28.001], [28, 28]]),
+            "lon": (("y", "x"), [[-94, -93.999], [-94, -93.999]]),
+            "wavelength": [440, 559],
+        },
+    )
+    scene = _Scene.from_dataset(ds)
+    row, col, values = scene.pick(28.001, -93.999, 130)
+    assert (row, col) == (0, 1)
+    np.testing.assert_allclose(values, [0.002, 0.006])
+
+
+def test_mismatched_rgb_sibling_is_skipped_with_a_warning(tmp_path):
+    import pytest
+
+    path = _write_l2w(tmp_path / "scene_L2W.nc")
+    with Dataset(tmp_path / "scene_L2R.nc", "w") as ds:
+        for dim in ("y", "x"):
+            ds.createDimension(dim, 2)
+        for name in ("lat", "lon", "rhot_665", "rhot_550", "rhot_470"):
+            ds.createVariable(name, "f4", ("y", "x"))[:] = np.full((2, 2), 10.0)
+    scene = _Scene(path)
+    with pytest.warns(UserWarning, match="RGB background"):
+        uri, *_ = scene.overlay_data(130)
+    assert uri.startswith("data:image/png;base64,")

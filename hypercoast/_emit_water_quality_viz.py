@@ -24,37 +24,59 @@ def _same_grid(left, right):
     )
 
 
-def viz_emit_water_quality(chla, tss, acdom, *, l2w=None, figsize=(14, 5)):
+_DEFAULT_LIMITS = {
+    # Display ranges used by the upstream Coastal-Water-Quality figures.
+    "chla": (0, 30),
+    "tss": (0, 30),
+    "acdom": (0.21275, 0.8),
+}
+
+
+def viz_emit_water_quality(chla, tss, acdom, *, l2w=None, figsize=(14, 5), limits=None):
     """Plot three EMIT retrievals side by side on their shared native swath.
 
     Args:
-        chla, tss, acdom: DataArrays from the three EMIT prediction functions.
+        chla: Chlorophyll-a DataArray (mg m^-3) with 2-D lat/lon coordinates.
+        tss: Total suspended solids DataArray (g m^-3) on the same grid.
+        acdom: CDOM absorption at 440 nm DataArray (m^-1) on the same grid.
         l2w: Optional ACOLITE L2W path. If its matching L2R file exists,
             use its rhos red, green and blue bands as a display background.
         figsize: Figure width and height in inches.
+        limits: Optional dict overriding the color limits, keyed by "chla",
+            "tss" or "acdom", each a (vmin, vmax) pair. Defaults are
+            (0, 30), (0, 30) and (0.21275, 0.8).
 
     Returns:
         The Matplotlib Figure. This function does not change retrieval values.
     """
     import matplotlib.pyplot as plt
 
+    limits = {**_DEFAULT_LIMITS, **(limits or {})}
     layers = (
-        (chla, "Chlorophyll-a", "mg m⁻³", 0, 30),
-        (tss, "Total suspended solids", "g m⁻³", 0, 30),
-        (acdom, "CDOM absorption at 440 nm", "m⁻¹", 0.21275, 0.8),
+        (chla, "Chlorophyll-a", "mg m⁻³", *limits["chla"]),
+        (tss, "Total suspended solids", "g m⁻³", *limits["tss"]),
+        (acdom, "CDOM absorption at 440 nm", "m⁻¹", *limits["acdom"]),
     )
-    if not all(_same_grid(chla, layer) for layer, *_ in layers):
+    if not all(
+        _same_grid(chla, layer) and layer.dims == chla.dims for layer, *_ in layers
+    ):
         raise ValueError("All retrievals must share the same EMIT geolocation grid.")
+    grid_dims = chla["lat"].dims
 
     rgb = None
     if l2w is not None:
         l2w = Path(l2w)
         l2r = l2w.with_name(l2w.name.replace("_L2W.nc", "_L2R.nc"))
-        if l2r != l2w and l2r.is_file():
+        if l2r == l2w:
+            warnings.warn(
+                f"Skipping RGB: {l2w.name} is not named like an ACOLITE *_L2W.nc file.",
+                stacklevel=2,
+            )
+        elif l2r.is_file():
             with xr.open_dataset(l2r) as source:
                 bands = ["rhos_664", "rhos_552", "rhos_470"]
                 if _same_grid(chla, source) and all(b in source for b in bands):
-                    values = source[bands].to_array().transpose("y", "x", "variable")
+                    values = source[bands].to_array().transpose(*grid_dims, "variable")
                     rgb = np.clip(values.values / 0.15, 0, 1)
                 else:
                     warnings.warn(
@@ -67,7 +89,7 @@ def viz_emit_water_quality(chla, tss, acdom, *, l2w=None, figsize=(14, 5)):
         if rgb is not None:
             ax.imshow(rgb)
         m = ax.imshow(
-            layer.transpose("y", "x"),
+            layer.transpose(*grid_dims),
             cmap="jet",
             vmin=low,
             vmax=high,

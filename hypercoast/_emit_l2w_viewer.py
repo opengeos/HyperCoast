@@ -6,6 +6,7 @@
 
 import base64
 import re
+import warnings
 from io import BytesIO
 
 import numpy as np
@@ -47,7 +48,8 @@ class _Scene:
                     bands.append((float(match[1]), name))
             if not bands:
                 raise ValueError("No native Rrs bands between 400 and 900 nm.")
-            self.wavelengths, self.variables = zip(*sorted(bands))
+            waves, self.variables = zip(*sorted(bands))
+            self.wavelengths = np.asarray(waves)
             self.green_nm, green = min(bands, key=lambda band: abs(band[0] - 559))
             self.green = _float_array(ds[green][:])
             self.preview_nm, preview = rrs_preview_band(ds, wavelength)
@@ -83,7 +85,10 @@ class _Scene:
         scene.path = dataset.encoding.get("source")
         scene.lat = dataset.lat.values
         scene.lon = dataset.lon.values
-        data = dataset.Rrs.sel(wavelength=slice(400, 900))
+        # Align the cube with the 2-D geolocation so band slices match lat/lon.
+        data = dataset.Rrs.transpose(*dataset.lat.dims, "wavelength").sel(
+            wavelength=slice(400, 900)
+        )
         if not data.sizes["wavelength"]:
             raise ValueError("No native Rrs bands between 400 and 900 nm.")
         scene.wavelengths = data.wavelength.values
@@ -94,6 +99,27 @@ class _Scene:
         scene.preview = preview.values
         scene._index_pixels()
         return scene
+
+    def _background(self):
+        """Return the cached same-scene RGBA background, or None if unusable.
+
+        The RGB underlay is optional: a missing sibling file is skipped quietly,
+        and an incompatible one (other grid, other scene, missing bands) is
+        skipped with a warning so the Rrs layer still renders.
+
+        Returns:
+            numpy.ndarray or None: RGBA uint8 image on the native L2W grid.
+        """
+        if not hasattr(self, "_rgba"):
+            self._rgba = None
+            if self.path is not None:
+                try:
+                    self._rgba = rgb_on_l2w(self.path)
+                except FileNotFoundError:
+                    pass
+                except (ValueError, KeyError, OSError) as error:
+                    warnings.warn(f"Skipping the RGB background: {error}", stacklevel=3)
+        return self._rgba
 
     def pick(self, lat, lon, max_distance_m):
         distance, index = self.tree.query(_xyz([lat], [lon])[0])
@@ -146,12 +172,11 @@ class _Scene:
             if not np.isfinite([low, high]).all() or low >= high:
                 raise ValueError("Color limits must be finite with vmin < vmax.")
         scale = (shown - low) / (high - low) if high > low else np.full_like(shown, 0.5)
-        try:
-            if self.path is None:
-                raise FileNotFoundError
-            rgba = rgb_on_l2w(self.path).reshape(-1, 4)[pixels].copy()
-        except FileNotFoundError:
+        rgba = self._background()
+        if rgba is None:
             rgba = np.zeros((*pixels.shape, 4), dtype=np.uint8)
+        else:
+            rgba = rgba.reshape(-1, 4)[pixels].copy()
         in_scene = d.reshape(xx.shape) * _EARTH_RADIUS_M <= max_distance_m
         rgba[~in_scene, 3] = 0
         colors = colormaps[colormap](np.clip(scale, 0, 1))[..., :3] * 255
@@ -285,7 +310,13 @@ def colab_rrs_spectrum_map(l2w, *, wavelength=559, max_distance_m=130, xlim=(400
     scene = _Scene(l2w, wavelength=wavelength)
     uri, bounds, low, high = scene.overlay_data(max_distance_m)
     request = _SpectrumClicks(scene, max_distance_m, xlim)
-    name = "cwq.spectrum_" + uuid4().hex
+    (south, west), (north, east) = bounds
+    # The PNG is square; give the <img> the Web Mercator aspect of its bounds.
+    mercator_height = np.arcsinh(np.tan(np.deg2rad(north))) - np.arcsinh(
+        np.tan(np.deg2rad(south))
+    )
+    aspect = np.deg2rad(east - west) / mercator_height
+    name = "hypercoast.emit_l2w_spectrum_" + uuid4().hex
     element = name.replace(".", "_")
 
     def lookup(lat, lon):
@@ -304,7 +335,7 @@ def colab_rrs_spectrum_map(l2w, *, wavelength=559, max_distance_m=130, xlim=(400
       <div style="flex:1 1 330px;max-width:530px;">
         <div style="position:relative;">
           <img data-map alt="Click the EMIT water image to inspect Rrs"
-               src="{uri}" style="width:100%;display:block;cursor:crosshair;">
+               src="{uri}" style="width:100%;aspect-ratio:{aspect:.6f};display:block;cursor:crosshair;">
           <span data-pin hidden style="position:absolute;width:12px;height:12px;border-radius:100%;
              border:2px solid #fff;box-shadow:0 0 0 2px #b94210;pointer-events:none;
              transform:translate(-50%,-50%);"></span>
@@ -356,7 +387,7 @@ _COLAB_CLICKS = """
         pin.style.top = 100 * (project(value.location[0]) - y0) / (y1 - y0) + '%';
       }
     } catch (error) {
-      status.textContent = 'Could not read the spectrum. Make sure the runtime is connected and rerun Step 3.';
+      status.textContent = 'Could not read the spectrum. Make sure the runtime is connected and run the cell again.';
       plot.hidden = pin.hidden = true;
     } finally {
       pending = false;
