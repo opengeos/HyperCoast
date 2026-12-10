@@ -5,7 +5,7 @@ name=HyperCoast
 qgisMinimumVersion=3.28
 qgisMaximumVersion=4.99
 description=Visualize, search, and analyze hyperspectral data including EMIT, PACE, DESIS, NEON, AVIRIS, PRISMA, EnMAP, Tanager, and Wyvern datasets
-version=0.28.1
+version=0.29.0
 author=Qiusheng Wu
 email=giswqs@gmail.com
 
@@ -32,6 +32,9 @@ deprecated=False
 hasProcessingProvider=yes
 
 changelog=
+    0.29.0
+        - Fix Spectral Plot reporting matplotlib missing when QGIS preloads matplotlib
+        - Align QGIS plugin metadata with the HyperCoast package release
     0.28.1
         - Align QGIS plugin metadata with the HyperCoast package release
     0.28.0
