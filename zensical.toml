@@ -7,9 +7,12 @@ repo_url = "https://github.com/opengeos/HyperCoast"
 repo_name = "opengeos/HyperCoast"
 edit_uri = "edit/main/docs/"
 copyright = "Copyright &copy; 2024 - 2026 Bingqing Liu & Qiusheng Wu"
+extra_css = ["stylesheets/playground.css"]
+extra_javascript = ["javascripts/playground.js"]
 
 nav = [
   { "Home" = "index.md" },
+  { "Playground" = "playground.md" },
   { "Installation" = "installation.md" },
   { "Usage" = "usage.md" },
   { "Browser & WASM" = "wasm.md" },
