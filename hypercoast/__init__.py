@@ -26,6 +26,7 @@ from .emit_water_quality import (
     predict_emit_water_quality,
 )
 from .msi import download_msi
+from .msi_water_quality import predict_msi_acdom, predict_msi_chla, predict_msi_tss
 from .pace_water_quality import (
     predict_pace_acdom,
     predict_pace_chla,
