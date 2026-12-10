@@ -33,19 +33,15 @@ def f(n, k):
 
 with nc.Dataset(l2) as n:
     lat, lon = f(n, "lat"), f(n, "lon")
-    wave_names = [k for k in n.variables if k.startswith("Rrs_")]
-    if not wave_names:
-        raise ValueError("The input has no ACOLITE Rrs_* bands.")
     required = sorted({band for key in model_keys for band in ep.PRODUCT_BANDS[key]})
     missing = [f"Rrs_{band}" for band in required if f"Rrs_{band}" not in n.variables]
     if missing:
         raise ValueError(
             "L2W is missing required EMIT model bands: " + ", ".join(missing)
         )
-    getbands = lambda w: f"Rrs_{w}"
     arrays = {}
     for key, modelkey in zip(keys, model_keys):
-        bands = list(dict.fromkeys(getbands(w) for w in ep.PRODUCT_BANDS[modelkey]))
+        bands = [f"Rrs_{w}" for w in ep.PRODUCT_BANDS[modelkey]]
         cfg = models[modelkey]
         pred = np.full(lat.shape, np.nan, dtype=np.float32)
         for start in range(0, lat.shape[0], 128):
@@ -54,7 +50,7 @@ with nc.Dataset(l2) as n:
                 [np.ma.filled(n[k][sl, :].astype(np.float32), np.nan) for k in bands],
                 axis=-1,
             )
-            ix = [bands.index(getbands(w)) for w in (440, 559)]
+            ix = [bands.index(f"Rrs_{w}") for w in (440, 559)]
             ok = np.isfinite(cube).all(axis=-1) & (cube[..., ix[0]] <= cube[..., ix[1]])
             spectra = cube[ok]
             if len(spectra) == 0:

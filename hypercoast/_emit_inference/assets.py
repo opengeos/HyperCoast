@@ -8,7 +8,7 @@ import io
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 from zipfile import ZipFile
 
@@ -106,16 +106,25 @@ def get_artifacts():
     if not missing:
         return cache
     try:
-        bundle = _get(_RELEASE, 2_000_000)
-    except HTTPError as error:
-        if error.code != 404:
-            raise
-        for name, digest in missing.items():
-            _write_verified(cache / name, _get(_SOURCE + name, 1_000_000), digest)
-    else:
-        if _sha(bundle) != _ARCHIVE_HASH:
-            raise RuntimeError("EMIT model archive checksum mismatch")
-        with ZipFile(io.BytesIO(bundle)) as archive:
+        try:
+            bundle = _get(_RELEASE, 2_000_000)
+        except HTTPError as error:
+            if error.code != 404:
+                raise
+            # Until the release asset is published, fetch the same pinned files
+            # from the upstream commit; every file is checked against _HASHES.
             for name, digest in missing.items():
-                _write_verified(cache / name, archive.read(name), digest)
+                _write_verified(cache / name, _get(_SOURCE + name, 1_000_000), digest)
+            return cache
+    except URLError as error:
+        raise RuntimeError(
+            f"Could not download the EMIT model files ({error}). Check the network "
+            f"connection, or place the verified files under {cache}; set "
+            "HYPERCOAST_CACHE_DIR to use another cache root."
+        ) from error
+    if _sha(bundle) != _ARCHIVE_HASH:
+        raise RuntimeError("EMIT model archive checksum mismatch")
+    with ZipFile(io.BytesIO(bundle)) as archive:
+        for name, digest in missing.items():
+            _write_verified(cache / name, archive.read(name), digest)
     return cache

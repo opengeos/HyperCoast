@@ -228,6 +228,8 @@ class MoE_VAE(nn.Module):
         dispatcher = SparseDispatcher(self.num_experts, gates)
         outputs = []
         for i, batch in enumerate(dispatcher.dispatch(x)):
+            # Kept from upstream for parity: an expert routed a single pixel
+            # returns 0 for it, so results can depend on how pixels are batched.
             if batch.shape[0] > 1:
                 outputs.append(self.experts[i](batch)["pred_y"])
             else:

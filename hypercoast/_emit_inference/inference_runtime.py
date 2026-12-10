@@ -9,7 +9,11 @@ import pickle
 
 import numpy as np
 import torch
-from inference_model import MoE_VAE
+
+try:
+    from .inference_model import MoE_VAE
+except ImportError:  # run as a script by predict.py, with this folder on sys.path
+    from inference_model import MoE_VAE
 
 BANDS_403_701 = [
     403,
@@ -125,6 +129,12 @@ def load_models(model_dir, device, products=None):
             ``aCDOM440`` model subfolders.
         device (torch.device): Device to load the models onto.
         products: Optional subset of model keys. Defaults to all three.
+
+    Note:
+        The scalers are unpickled, which can run arbitrary code. Only pass a
+        ``model_dir`` that ``assets.get_artifacts()`` has just verified
+        against its pinned SHA-256 digests, in a cache only trusted users
+        can write to.
 
     Returns:
         dict: Mapping of product name to a dict with the loaded ``model`` and,
