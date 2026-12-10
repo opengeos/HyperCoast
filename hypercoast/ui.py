@@ -101,10 +101,8 @@ class SpectralWidget(widgets.HBox):
         )
 
         def settings_btn_click(_):
-            if (
-                self._host_map.cog_layer_dict[layers_widget.value]["hyper"]
-                == "EMIT_L2W"
-            ):
+            layer = self._host_map.cog_layer_dict.get(layers_widget.value)
+            if layer is None or layer["hyper"] == "EMIT_L2W":
                 return  # The preview band and colors are chosen in add_emit_l2w().
             self._host_map._add_layer_editor(
                 position="topright",
@@ -198,6 +196,13 @@ class SpectralWidget(widgets.HBox):
                 if layer["hyper"] == "EMIT_L2W":
                     l2w_hit = layer["source"].pick(lat, lon, layer["max_distance_m"])
                     if l2w_hit is None:
+                        with self._output_widget:
+                            self._output_widget.clear_output()
+                            self._show_plot = False
+                            print(
+                                "No valid Rrs at this pixel. "
+                                "Choose a colored water pixel."
+                            )
                         return
                     waves = np.asarray(layer["source"].wavelengths)
                     stored = self._host_map._spectral_data.get("wavelength")

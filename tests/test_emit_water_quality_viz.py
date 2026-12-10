@@ -42,7 +42,10 @@ def test_emit_viz_with_matching_l2r(tmp_path, layers):
     fig = viz_emit_water_quality(*layers, l2w=tmp_path / "scene_L2W.nc")
     try:
         actual = fig.axes[0].images[0].get_array()
-        np.testing.assert_allclose(actual[0, 0], np.array([0.01, 0.02, 0.03]) / 0.15)
+        np.testing.assert_allclose(
+            actual[0, 0], [*(np.array([0.01, 0.02, 0.03]) / 0.15), 1]
+        )
+        assert actual[1, 0, 3] == 0  # NaN reflectance is transparent
     finally:
         plt.close(fig)
 

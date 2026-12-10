@@ -79,6 +79,11 @@ def viz_emit_water_quality(chla, tss, acdom, *, l2w=None, figsize=(14, 5), limit
                 if _same_grid(chla, source) and all(b in source for b in bands):
                     values = source[bands].to_array().transpose(*grid_dims, "variable")
                     rgb = np.clip(values.values / 0.15, 0, 1)
+                    # Leave pixels without finite reflectance transparent.
+                    alpha = np.isfinite(rgb).all(axis=-1, keepdims=True)
+                    rgb = np.concatenate(
+                        [np.nan_to_num(rgb), alpha.astype(rgb.dtype)], axis=-1
+                    )
                 else:
                     warnings.warn(
                         "Skipping RGB: L2R does not have matching geolocation or rhos bands.",
