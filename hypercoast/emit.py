@@ -191,8 +191,14 @@ def extract_emit_l2w(
                 "The L2W dataset needs Rrs and 2-D lat/lon geolocation; "
                 "read it with read_emit_l2w."
             )
-        if dataset.lat.ndim != 2 or dataset.lat.dims != dataset.lon.dims:
-            raise ValueError("The L2W lat/lon geolocation must be matched 2-D arrays.")
+        if (
+            dataset.lat.ndim != 2
+            or dataset.lat.dims != dataset.lon.dims
+            or not set(dataset.lat.dims) <= set(dataset.Rrs.dims)
+        ):
+            raise ValueError(
+                "The L2W lat/lon geolocation must be matched 2-D arrays on the Rrs grid."
+            )
         ydim, xdim = dataset.lat.dims
         lat = np.asarray(dataset.lat)
         lon = np.asarray(dataset.lon)

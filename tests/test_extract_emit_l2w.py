@@ -51,3 +51,9 @@ def test_uses_reader_spatial_dims(swath):
 def test_missing_geolocation_raises_value_error(swath):
     with pytest.raises(ValueError, match="geolocation"):
         hypercoast.extract_emit_l2w(swath.drop_vars("lat"), 0, 180)
+
+
+def test_rrs_off_the_geolocation_grid_raises(swath):
+    swath = swath.assign(Rrs=swath.Rrs.rename({"y": "a", "x": "b"}))
+    with pytest.raises(ValueError, match="Rrs grid"):
+        hypercoast.extract_emit_l2w(swath, 0, 180)
