@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from urllib.parse import urljoin, urlsplit
 from uuid import UUID
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 import requests
 
@@ -20,10 +20,23 @@ _TOKEN = (
     "https://identity.dataspace.copernicus.eu/auth/realms/CDSE/"
     "protocol/openid-connect/token"
 )
-_SCENE = re.compile(r"S2[A-Z]_MSIL1C_\d{8}T\d{6}_N\d{4}_R\d{3}_T[A-Z0-9]{5}_\d{8}T\d{6}")
+_SCENE = re.compile(
+    r"S2[A-Z]_MSIL1C_\d{8}T\d{6}_N\d{4}_R\d{3}_T[A-Z0-9]{5}_\d{8}T\d{6}"
+)
 
 
 def _product_id(name: str) -> UUID:
+    """Look up the Copernicus catalogue ID of a product.
+
+    Args:
+        name: Full product name, including the .SAFE suffix.
+
+    Returns:
+        The product's catalogue UUID.
+
+    Raises:
+        ValueError: If the catalogue does not return exactly one match.
+    """
     response = requests.get(
         _CATALOGUE,
         params={"$filter": f"Name eq '{name}'", "$select": "Id,Name", "$top": 2},
@@ -37,6 +50,15 @@ def _product_id(name: str) -> UUID:
 
 
 def _access_token() -> str:
+    """Return a Copernicus Data Space bearer token from the environment.
+
+    Returns:
+        CDSE_ACCESS_TOKEN if set, otherwise a token obtained with
+        CDSE_USERNAME and CDSE_PASSWORD.
+
+    Raises:
+        ValueError: If no credentials are configured.
+    """
     token = os.environ.get("CDSE_ACCESS_TOKEN")
     if token:
         return token
@@ -60,12 +82,26 @@ def _access_token() -> str:
 
 
 def _download_archive(url: str, token: str, archive: Path) -> None:
+    """Stream a product archive to disk, following trusted redirects only.
+
+    Args:
+        url: Copernicus download URL of the product.
+        token: Bearer token sent to the Copernicus download hosts.
+        archive: Path of the zip file to write.
+
+    Raises:
+        ValueError: On a redirect to an untrusted host, too many redirects,
+            a non-200 response or a truncated download.
+    """
     for _ in range(6):
         destination = urlsplit(url)
         if (
             destination.scheme != "https"
             or destination.hostname
-            not in {"download.dataspace.copernicus.eu", "zipper.dataspace.copernicus.eu"}
+            not in {
+                "download.dataspace.copernicus.eu",
+                "zipper.dataspace.copernicus.eu",
+            }
             or destination.username is not None
             or destination.port not in (None, 443)
         ):
@@ -83,15 +119,50 @@ def _download_archive(url: str, token: str, archive: Path) -> None:
             response.raise_for_status()
             if response.status_code != 200:
                 raise ValueError("Copernicus did not return a complete product.")
+            written = 0
             with archive.open("wb") as stream:
                 for chunk in response.iter_content(chunk_size=1024 * 1024):
                     stream.write(chunk)
+                    written += len(chunk)
+            # Content-Length counts encoded bytes, so only compare it when
+            # the body was not compressed in transit.
+            expected = response.headers.get("Content-Length", "")
+            encoding = response.headers.get("Content-Encoding", "identity")
+            if (
+                expected.isdigit()
+                and encoding.lower() == "identity"
+                and written != int(expected)
+            ):
+                raise ValueError(
+                    f"Incomplete Copernicus download: received {written} of "
+                    f"{expected} bytes."
+                )
             return
     raise ValueError("Too many Copernicus download redirects.")
 
 
 def _extract_safe(archive: Path, staging: Path, name: str) -> Path:
-    with ZipFile(archive) as zipped:
+    """Validate and extract a SAFE product archive.
+
+    Args:
+        archive: Path of the downloaded zip file.
+        staging: Directory to extract into.
+        name: Expected top-level .SAFE directory name.
+
+    Returns:
+        Path to the extracted .SAFE directory.
+
+    Raises:
+        ValueError: If the archive is not a valid zip, contains unexpected
+            paths, or lacks the SAFE manifest.
+    """
+    try:
+        zipped = ZipFile(archive)
+    except BadZipFile as error:
+        raise ValueError(
+            "The Copernicus download is not a valid zip archive."
+        ) from error
+    with zipped:
         for member in zipped.infolist():
             parts = PurePosixPath(member.filename).parts
             if (
@@ -145,5 +216,10 @@ def download_msi(
         staging = Path(folder)
         archive = staging / "product.zip"
         _download_archive(f"{_DOWNLOAD}({product})/$value", token, archive)
-        _extract_safe(archive, staging, name).rename(result)
+        try:
+            _extract_safe(archive, staging, name).rename(result)
+        except OSError:
+            # A concurrent call may have finished the same scene first.
+            if not (result / "manifest.safe").is_file():
+                raise
     return result

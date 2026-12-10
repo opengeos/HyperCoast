@@ -9,8 +9,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from hypercoast import download_msi
-from hypercoast import msi
+from hypercoast import download_msi, msi
 
 SCENE = "S2A_MSIL1C_20240928T163051_N0511_R083_T15RYP_20240928T200938"
 PRODUCT = "f493009b-cce9-4e9c-ab01-5bde4037344f"
@@ -18,9 +17,7 @@ PRODUCT = "f493009b-cce9-4e9c-ab01-5bde4037344f"
 
 def test_download_resolves_exact_scene(monkeypatch, tmp_path):
     catalogue = Mock()
-    catalogue.json.return_value = {
-        "value": [{"Name": f"{SCENE}.SAFE", "Id": PRODUCT}]
-    }
+    catalogue.json.return_value = {"value": [{"Name": f"{SCENE}.SAFE", "Id": PRODUCT}]}
     get = Mock(return_value=catalogue)
     monkeypatch.setattr(msi.requests, "get", get)
 
@@ -67,3 +64,64 @@ def test_bearer_token_is_not_sent_to_unexpected_host(monkeypatch, tmp_path):
     with pytest.raises(ValueError, match="Unexpected Copernicus download redirect"):
         msi._download_archive(msi._DOWNLOAD, "test-token", tmp_path / "archive.zip")
     get.assert_called_once()
+
+
+def _response(status, headers, chunks=()):
+    """Build a mocked streaming response usable as a context manager.
+
+    Args:
+        status: HTTP status code.
+        headers: Response headers.
+        chunks: Body chunks returned by iter_content.
+
+    Returns:
+        A MagicMock that mimics a requests.Response.
+    """
+    response = MagicMock()
+    response.__enter__.return_value = response
+    response.status_code = status
+    response.is_redirect = status in (301, 302, 303, 307, 308)
+    response.headers = headers
+    response.iter_content.return_value = list(chunks)
+    return response
+
+
+def test_download_follows_trusted_redirect_and_saves_bytes(monkeypatch, tmp_path):
+    redirect = _response(302, {"Location": "/odata/v1/Products(x)/$zip"})
+    body = _response(200, {"Content-Length": "6"}, [b"abc", b"def"])
+    get = Mock(side_effect=[redirect, body])
+    monkeypatch.setattr(msi.requests, "get", get)
+    archive = tmp_path / "archive.zip"
+    msi._download_archive(f"{msi._DOWNLOAD}(x)/$value", "test-token", archive)
+    assert archive.read_bytes() == b"abcdef"
+    assert get.call_count == 2
+    assert (
+        get.call_args.args[0]
+        == "https://download.dataspace.copernicus.eu/odata/v1/Products(x)/$zip"
+    )
+    for call in get.call_args_list:
+        assert call.kwargs["headers"] == {"Authorization": "Bearer test-token"}
+        assert call.kwargs["allow_redirects"] is False
+
+
+def test_truncated_download_is_rejected(monkeypatch, tmp_path):
+    body = _response(200, {"Content-Length": "10"}, [b"abc"])
+    monkeypatch.setattr(msi.requests, "get", Mock(return_value=body))
+    with pytest.raises(ValueError, match="Incomplete Copernicus download"):
+        msi._download_archive(msi._DOWNLOAD, "test-token", tmp_path / "a.zip")
+
+
+def test_corrupt_archive_has_clear_error(tmp_path):
+    archive = tmp_path / "bad.zip"
+    archive.write_bytes(b"not a zip")
+    with pytest.raises(ValueError, match="not a valid zip"):
+        msi._extract_safe(archive, tmp_path, f"{SCENE}.SAFE")
+
+
+def test_incomplete_existing_safe_is_not_overwritten(monkeypatch, tmp_path):
+    (tmp_path / f"{SCENE}.SAFE").mkdir()
+    get = Mock()
+    monkeypatch.setattr(msi.requests, "get", get)
+    with pytest.raises(FileExistsError, match="Incomplete SAFE"):
+        download_msi(SCENE, tmp_path, access_token="test-token")
+    get.assert_not_called()
