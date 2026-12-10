@@ -47,6 +47,28 @@ def test_wavelength_selection(l2w):
         hypercoast.read_emit_l2w(l2w, 550)
 
 
+def test_rejects_duplicate_band_selection(l2w):
+    with pytest.raises(ValueError, match="same Rrs band"):
+        hypercoast.read_emit_l2w(l2w, [520, 550], method="nearest")
+    with pytest.raises(ValueError, match="same Rrs band"):
+        hypercoast.read_emit_l2w(l2w, [559, 559])
+
+
+@pytest.mark.parametrize("backend", ["terrio", "legacy"])
+def test_backends_match(l2w, backend):
+    pytest.importorskip("terrio" if backend == "terrio" else "netCDF4")
+    with (
+        hypercoast.read_emit_l2w(l2w, backend=backend) as ds,
+        xr.open_dataset(l2w) as original,
+    ):
+        assert ds.Rrs.dims == ("y", "x", "wavelength")
+        assert list(ds.wavelength.values) == [440, 559]
+        np.testing.assert_array_equal(ds.Rrs.sel(wavelength=440), original.Rrs_440)
+        np.testing.assert_array_equal(ds.lat, original.lat)
+        data = hypercoast.extract_emit_l2w(l2w, 29, -94, backend=backend)
+        np.testing.assert_allclose(data, [0.06, 0.03], rtol=1e-6)
+
+
 def test_rejects_non_l2w(tmp_path):
     p = tmp_path / "not_L2W.nc"
     xr.Dataset({"reflectance": (("y", "x"), [[1.0]])}).to_netcdf(p)

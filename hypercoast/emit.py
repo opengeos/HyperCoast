@@ -16,7 +16,9 @@ Credits to the original authors, including Erik Bolch, Alex Leigh, and others.
 
 from __future__ import annotations
 
+import importlib.util
 import os
+import re
 from typing import TYPE_CHECKING, Any, Optional, Union
 
 import numpy as np
@@ -142,7 +144,14 @@ def _can_use_terrio_emit_cube(
 
 
 def extract_emit_l2w(
-    dataset, latitude, longitude, *, max_distance_m=130, return_plot=False, **kwargs
+    dataset,
+    latitude,
+    longitude,
+    *,
+    max_distance_m=130,
+    return_plot=False,
+    backend: Optional[str] = None,
+    **kwargs,
 ):
     """Extract native Rrs at the nearest pixel of an ACOLITE EMIT L2W swath.
 
@@ -152,6 +161,8 @@ def extract_emit_l2w(
         longitude: Requested longitude in degrees.
         max_distance_m: Maximum distance from the requested point to a pixel center.
         return_plot: Plot the extracted spectrum instead of returning the DataArray.
+        backend: I/O backend used when ``dataset`` is a path (``"terrio"`` or
+            ``"legacy"``). Defaults to the active HyperCoast I/O backend.
         **kwargs: Extra options passed to the xarray line plot.
 
     Returns:
@@ -170,28 +181,44 @@ def extract_emit_l2w(
         raise ValueError("max_distance_m must be finite and positive.")
 
     if isinstance(dataset, (str, os.PathLike)):
-        with read_emit_l2w(dataset) as source:
+        with read_emit_l2w(dataset, backend=backend) as source:
             spectrum = extract_emit_l2w(
                 source, latitude, longitude, max_distance_m=max_distance_m
             )
     else:
-        lat = np.asarray(dataset.lat.transpose("y", "x"))
-        lon = np.asarray(dataset.lon.transpose("y", "x"))
+        if any(name not in dataset.variables for name in ("Rrs", "lat", "lon")):
+            raise ValueError(
+                "The L2W dataset needs Rrs and 2-D lat/lon geolocation; "
+                "read it with read_emit_l2w."
+            )
+        if dataset.lat.ndim != 2 or dataset.lat.dims != dataset.lon.dims:
+            raise ValueError("The L2W lat/lon geolocation must be matched 2-D arrays.")
+        ydim, xdim = dataset.lat.dims
+        lat = np.asarray(dataset.lat)
+        lon = np.asarray(dataset.lon)
         valid = np.isfinite(lat) & np.isfinite(lon) & (np.abs(lat) <= 90)
         if not np.any(valid):
             raise ValueError("The L2W scene has no valid pixel coordinates.")
         dlat = np.deg2rad(lat - latitude)
         dlon = np.deg2rad((lon - longitude + 180) % 360 - 180)
-        hav = np.sin(dlat / 2) ** 2 + (
+        haversine = np.sin(dlat / 2) ** 2 + (
             np.cos(np.deg2rad(lat))
             * np.cos(np.deg2rad(latitude))
             * np.sin(dlon / 2) ** 2
         )
-        y, x = np.unravel_index(np.argmin(np.where(valid, hav, np.inf)), lat.shape)
-        distance = float(12_742_000 * np.arcsin(np.sqrt(np.clip(hav[y, x], 0, 1))))
+        y, x = np.unravel_index(
+            np.argmin(np.where(valid, haversine, np.inf)), lat.shape
+        )
+        distance = float(
+            12_742_000 * np.arcsin(np.sqrt(np.clip(haversine[y, x], 0, 1)))
+        )
         if distance > max_distance_m:
             raise ValueError(f"No L2W pixel center within {max_distance_m:g} m.")
-        spectrum = dataset.Rrs.isel(y=y, x=x).load().assign_coords(distance_m=distance)
+        spectrum = (
+            dataset.Rrs.isel({ydim: y, xdim: x})
+            .load()
+            .assign_coords(distance_m=distance)
+        )
 
     if return_plot:
         kwargs.setdefault("x", "wavelength")
@@ -206,6 +233,7 @@ def read_emit_l2w(
     method: Optional[str] = None,
     engine: Optional[str] = None,
     chunks="auto",
+    backend: Optional[str] = None,
 ) -> xr.Dataset:
     """Read remote-sensing reflectance from an ACOLITE EMIT L2W NetCDF.
 
@@ -215,20 +243,38 @@ def read_emit_l2w(
             By default, all available Rrs bands are read in ascending order.
         method: Use exact wavelengths by default. Use "nearest" for previews;
             the returned wavelength coordinate is the band actually selected.
-        engine: Optional xarray NetCDF engine.
+        engine: Optional xarray NetCDF engine. Only used by the legacy backend;
+            passing one with the default backend selects the legacy backend.
         chunks: Dask chunk configuration. Defaults to "auto" for lazy reads.
             Use None for a small file when Dask-backed reads are not wanted.
+            Ignored (no chunking) when Dask is not installed.
+        backend: I/O backend to use (``"terrio"`` or ``"legacy"``). Defaults
+            to the active HyperCoast I/O backend.
 
     Returns:
         An xarray Dataset with Rrs in sr^-1, a wavelength axis in nm, and
         native two-dimensional lat/lon. The file is not reprojected or
         resampled. Use as a context manager or call Dataset.close() when done.
-    """
-    import re
 
+    Raises:
+        ValueError: If the file is not an ACOLITE L2W product, or the requested
+            wavelengths are unavailable or select the same band more than once.
+    """
     if method not in (None, "nearest"):
         raise ValueError("method must be None (exact) or 'nearest'")
-    source = xr.open_dataset(filepath, engine=engine, chunks=chunks)
+    active = resolve_backend(backend)
+    if active == "terrio" and engine is not None:
+        if backend is not None:
+            raise ValueError(
+                "engine is an xarray option; use backend='legacy' to pass it."
+            )
+        active = "legacy"
+    if chunks is not None and importlib.util.find_spec("dask") is None:
+        chunks = None
+    if active == "terrio" and isinstance(filepath, (str, os.PathLike)):
+        source = open_multidim_dataset(filepath)
+    else:
+        source = xr.open_dataset(filepath, engine=engine, chunks=chunks)
     try:
         bands = {}
         for name in source.data_vars:
@@ -274,9 +320,17 @@ def read_emit_l2w(
                         f"Requested Rrs wavelengths are not available: {missing} nm."
                     )
                 selected = requested
+            if np.unique(selected).size != selected.size:
+                raise ValueError(
+                    "Requested wavelengths select the same Rrs band more than "
+                    f"once: {selected} nm."
+                )
         arrays = [source[bands[wave]] for wave in selected]
         if any(array.dims != lat.dims for array in arrays):
             raise ValueError("ACOLITE Rrs bands do not share the lat/lon grid.")
+        if chunks is not None:
+            # Keep the concat lazy; the terrio backend returns unchunked arrays.
+            arrays = [a if a.chunks else a.chunk(chunks) for a in arrays]
         wavelength = xr.IndexVariable(
             "wavelength",
             selected,

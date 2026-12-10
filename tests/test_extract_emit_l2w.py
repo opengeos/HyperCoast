@@ -1,3 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Bingqing Liu
+# SPDX-License-Identifier: MIT
+
+"""Tests for extracting ACOLITE EMIT L2W spectra at a coordinate."""
+
 import numpy as np
 import pytest
 import xarray as xr
@@ -35,3 +40,14 @@ def test_outside_and_invalid_coordinates(swath):
         hypercoast.extract_emit_l2w(swath, 10, 170)
     with pytest.raises(ValueError, match="latitude"):
         hypercoast.extract_emit_l2w(swath, np.nan, 0)
+
+
+def test_uses_reader_spatial_dims(swath):
+    swath = swath.rename({"y": "rows", "x": "cols"})
+    data = hypercoast.extract_emit_l2w(swath, 0, 180.0001)
+    np.testing.assert_allclose(data, [0.01, -0.001])
+
+
+def test_missing_geolocation_raises_value_error(swath):
+    with pytest.raises(ValueError, match="geolocation"):
+        hypercoast.extract_emit_l2w(swath.drop_vars("lat"), 0, 180)
