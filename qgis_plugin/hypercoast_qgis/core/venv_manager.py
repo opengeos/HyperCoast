@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import warnings
 
 from qgis.core import Qgis, QgsMessageLog
 
@@ -1743,11 +1744,14 @@ def _is_in_dir(mod, directory):
         directory: Directory path to test against.
 
     Returns:
-        bool: True when the module's ``__file__`` contains ``directory``
+        bool: True when the module's ``__file__`` is inside ``directory``
         (compared case-insensitively on Windows).
     """
     mod_file = getattr(mod, "__file__", "") or ""
-    return os.path.normcase(directory) in os.path.normcase(mod_file)
+    if not mod_file:
+        return False
+    prefix = os.path.normcase(os.path.join(os.path.abspath(directory), ""))
+    return os.path.normcase(os.path.abspath(mod_file)).startswith(prefix)
 
 
 def _is_extension_module(mod):
@@ -1799,8 +1803,6 @@ def _swap_failure(module_name, host_extensions, site_packages):
         str or None: A description of the failure, or None when every
         compiled submodule now comes from the venv.
     """
-    import warnings
-
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:
@@ -1850,6 +1852,10 @@ def _refresh_modules(module_names):
     ]
     if not host_loaded:
         return
+    # Keyed by package name on purpose: the host's compiled modules stay
+    # loaded for the life of the process, so no later attempt (even after
+    # the venv is rebuilt) can succeed. The whole set stays with the host,
+    # keeping it consistent; a QGIS restart is needed to use the venv copies.
     if _KEPT_HOST_PACKAGES.intersection(host_loaded):
         return
 
