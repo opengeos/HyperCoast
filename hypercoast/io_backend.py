@@ -11,9 +11,12 @@ Allows switching between the pure-Rust ``terrio`` backend (default when
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import os
+import sys
 from pathlib import Path
-from typing import Any, Literal, Optional, Sequence, Tuple, Union
+from typing import Any, Iterator, Literal, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import xarray as xr
@@ -23,6 +26,24 @@ VALID_BACKENDS: Tuple[str, ...] = ("terrio", "legacy")
 
 _IO_BACKEND: Optional[str] = None
 _TERRIO_XARRAY_REGISTERED = False
+_PREFER_TERRIO_RASTER: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "hypercoast_prefer_terrio_raster", default=False
+)
+
+
+@contextlib.contextmanager
+def prefer_terrio_raster() -> Iterator[None]:
+    """Context manager forcing ``export_to_image(..., output=None)`` to return ``terrio.Raster``."""
+    token = _PREFER_TERRIO_RASTER.set(True)
+    try:
+        yield
+    finally:
+        _PREFER_TERRIO_RASTER.reset(token)
+
+
+def is_wasm() -> bool:
+    """Return True when running inside a WebAssembly Python runtime (Pyodide/Emscripten)."""
+    return sys.platform == "emscripten" or "pyodide" in sys.modules
 
 
 def has_terrio() -> bool:
@@ -644,17 +665,21 @@ def export_to_image(
         )
 
     if output is None and active == "terrio":
-        try:
-            import rasterio  # noqa: F401
-            from leafmap import array_to_image
-        except ImportError:
+        use_leafmap = not _PREFER_TERRIO_RASTER.get() and not is_wasm()
+        if use_leafmap:
+            try:
+                import rasterio  # noqa: F401
+                from leafmap import array_to_image
+            except ImportError:
+                use_leafmap = False
+
+        if not use_leafmap:
             import terrio
 
-            arr, detected_crs, detected_transform = _prepare_band_first_array(
-                data, transpose=transpose, dtype=dtype
+            arr, detected_crs, final_transform = _prepare_band_first_array(
+                data, transpose=transpose, dtype=dtype, transform=transform
             )
             final_crs = format_crs(crs) if crs is not None else detected_crs
-            final_transform = transform if transform is not None else detected_transform
             gt = (
                 _affine_to_gdal_gt(final_transform)
                 if final_transform is not None
@@ -734,6 +759,180 @@ def open_multidim_dataset(
     )
 
 
+def _raster_to_cog_bytes(
+    raster: Any,
+    *,
+    compress: Optional[str] = "DEFLATE",
+    tile_size: Optional[int] = None,
+) -> bytes:
+    """Serialize a ``terrio.Raster`` to in-memory COG bytes."""
+    to_bytes_kwargs: dict[str, Any] = {"driver": "COG"}
+    if compress:
+        to_bytes_kwargs["compress"] = str(compress).upper()
+    if tile_size is not None:
+        to_bytes_kwargs["tile_size"] = int(tile_size)
+    return bytes(raster.to_bytes("scene.tif", **to_bytes_kwargs))
+
+
+def _normalize_to_affine(transform: Any) -> Any:
+    """Normalize an ``affine.Affine`` or 6-element GDAL geotransform to ``Affine``."""
+    from affine import Affine
+
+    if transform is None or isinstance(transform, Affine):
+        return transform
+    if isinstance(transform, (tuple, list)) and len(transform) >= 6:
+        vals = tuple(float(v) for v in transform[:6])
+        return Affine.from_gdal(*vals)
+    return transform
+
+
+def _infer_geographic_crs(data: Any) -> Optional[str]:
+    """Return ``'EPSG:4326'`` when ``data`` is a lat/lon DataArray within degree bounds."""
+    if not isinstance(data, xr.DataArray):
+        return None
+    x_dim, y_dim = _spatial_dim_names(data)
+    if (x_dim, y_dim) not in (("longitude", "latitude"), ("lon", "lat")):
+        return None
+    if x_dim in data.coords and y_dim in data.coords:
+        xs = np.asarray(data.coords[x_dim].values, dtype=np.float64)
+        ys = np.asarray(data.coords[y_dim].values, dtype=np.float64)
+        if (
+            xs.size > 0
+            and ys.size > 0
+            and np.all(np.isfinite(xs))
+            and np.all(np.isfinite(ys))
+            and float(np.min(xs)) >= -180.0
+            and float(np.max(xs)) <= 360.0
+            and float(np.min(ys)) >= -90.0
+            and float(np.max(ys)) <= 90.0
+        ):
+            return "EPSG:4326"
+    return None
+
+
+def array_to_cog_bytes(
+    data: Union[xr.DataArray, np.ndarray, Any],
+    *,
+    crs: Any = None,
+    transform: Any = None,
+    dtype: Any = None,
+    nodata: Optional[float] = None,
+    compress: Optional[str] = "DEFLATE",
+    transpose: bool = False,
+    tile_size: Optional[int] = None,
+) -> bytes:
+    """Serialize a 2-D or 3-D array, DataArray, or ``terrio.Raster`` to in-memory COG bytes.
+
+    Produces a Cloud Optimized GeoTIFF buffer using pure-Rust ``terrio`` with
+    no temporary files, suitable for browser/WASM rendering with
+    ``cog-tiler-wasm`` via ``anymap-ts``.
+
+    Args:
+        data: A 2-D or 3-D ``xarray.DataArray``, ``numpy.ndarray``, or
+            ``terrio.Raster`` instance.
+        crs: Optional CRS override (e.g., ``'EPSG:4326'``).
+        transform: Optional ``affine.Affine`` or 6-element GDAL geotransform
+            ``(x0, dx, rx, y0, ry, dy)`` override.
+        dtype: Optional NumPy output dtype override.
+        nodata: Optional NoData value.
+        compress: TIFF compression (default ``'DEFLATE'``, compatible with
+            ``cog-tiler-wasm``).
+        transpose: Whether a raw 3-D array is already band-first ``(bands, rows, cols)``.
+        tile_size: Optional internal COG tile size in pixels.
+
+    Returns:
+        bytes: Cloud Optimized GeoTIFF file bytes.
+    """
+    import terrio
+
+    norm_transform = _normalize_to_affine(transform)
+
+    if isinstance(data, terrio.Raster):
+        has_override = (
+            crs is not None
+            or norm_transform is not None
+            or dtype is not None
+            or nodata is not None
+        )
+        if not has_override:
+            return _raster_to_cog_bytes(data, compress=compress, tile_size=tile_size)
+
+        arr = np.asarray(data)
+        if dtype is not None:
+            arr = arr.astype(np.dtype(dtype), copy=False)
+        final_crs = format_crs(crs) if crs is not None else format_crs(data.crs)
+        gt = (
+            _affine_to_gdal_gt(norm_transform)
+            if norm_transform is not None
+            else tuple(float(v) for v in data.transform)
+        )
+        eff_nodata = nodata if nodata is not None else data.nodata
+        rebuilt = terrio.Raster.from_array(
+            np.ascontiguousarray(arr),
+            transform=gt,
+            crs=final_crs,
+            nodata=eff_nodata,
+        )
+        return _raster_to_cog_bytes(rebuilt, compress=compress, tile_size=tile_size)
+
+    if (
+        not isinstance(data, (xr.DataArray, np.ndarray))
+        and hasattr(data, "read")
+        and hasattr(data, "transform")
+        and hasattr(data, "crs")
+    ):
+        arr = np.asarray(data.read())
+        final_crs = format_crs(crs if crs is not None else data.crs)
+        final_transform = (
+            norm_transform
+            if norm_transform is not None
+            else _normalize_to_affine(data.transform)
+        )
+        eff_nodata = nodata if nodata is not None else getattr(data, "nodata", None)
+        if dtype is not None:
+            arr = arr.astype(np.dtype(dtype), copy=False)
+        if eff_nodata is None and np.issubdtype(arr.dtype, np.floating):
+            eff_nodata = float("nan")
+        gt = (
+            _affine_to_gdal_gt(final_transform)
+            if final_transform is not None
+            else (0.0, 1.0, 0.0, float(arr.shape[-2]), 0.0, -1.0)
+        )
+        raster = terrio.Raster.from_array(
+            np.ascontiguousarray(arr),
+            transform=gt,
+            crs=final_crs,
+            nodata=eff_nodata,
+        )
+        return _raster_to_cog_bytes(raster, compress=compress, tile_size=tile_size)
+
+    arr, detected_crs, final_transform = _prepare_band_first_array(
+        data, transpose=transpose, dtype=dtype, transform=norm_transform
+    )
+    final_crs = (
+        format_crs(crs)
+        if crs is not None
+        else (detected_crs or _infer_geographic_crs(data))
+    )
+    if final_transform is None:
+        gt = (0.0, 1.0, 0.0, float(arr.shape[-2]), 0.0, -1.0)
+    else:
+        gt = _affine_to_gdal_gt(final_transform)
+
+    arr = np.ascontiguousarray(arr)
+    eff_nodata = nodata
+    if eff_nodata is None and np.issubdtype(arr.dtype, np.floating):
+        eff_nodata = float("nan")
+
+    raster = terrio.Raster.from_array(
+        arr,
+        transform=gt,
+        crs=final_crs,
+        nodata=eff_nodata,
+    )
+    return _raster_to_cog_bytes(raster, compress=compress, tile_size=tile_size)
+
+
 def write_dataset_netcdf_terrio(
     dataset: xr.Dataset,
     output: Union[str, os.PathLike],
@@ -793,6 +992,7 @@ def write_dataset_netcdf_terrio(
 __all__ = [
     "BackendName",
     "VALID_BACKENDS",
+    "array_to_cog_bytes",
     "attach_spatial_metadata",
     "cube_to_xarray",
     "ensure_terrio_xarray",
@@ -802,6 +1002,7 @@ __all__ = [
     "get_io_backend",
     "get_transform",
     "has_terrio",
+    "is_wasm",
     "open_multidim_dataset",
     "resolve_backend",
     "set_io_backend",

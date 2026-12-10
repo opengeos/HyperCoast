@@ -12,6 +12,7 @@ nav = [
   { "Home" = "index.md" },
   { "Installation" = "installation.md" },
   { "Usage" = "usage.md" },
+  { "Browser & WASM" = "wasm.md" },
   { "Task Recipes" = "recipes.md" },
   { "QGIS Plugin" = "qgis_plugin.md" },
   { "Contributing" = "contributing.md" },
@@ -68,6 +69,7 @@ nav = [
     { "pace" = "workshops/pace.md" },
   ] },
   { "API Reference" = [
+    { "anymap module" = "anymap.md" },
     { "aviris module" = "aviris.md" },
     { "appeears module" = "appeears.md" },
     { "catalog module" = "catalog.md" },

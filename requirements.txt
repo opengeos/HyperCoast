@@ -1,18 +1,21 @@
 affine
-dask
-earthaccess
-geopandas
-hvplot
-leafmap>=0.62.0
-localtileserver
-mapclassify
+anymap-ts>=0.18.0; sys_platform == "emscripten"
+dask; sys_platform != "emscripten"
+earthaccess; sys_platform != "emscripten"
+geopandas; sys_platform != "emscripten"
+hvplot; sys_platform != "emscripten"
+leafmap>=0.62.0; sys_platform != "emscripten"
+localtileserver; sys_platform != "emscripten"
+mapclassify; sys_platform != "emscripten"
+matplotlib; sys_platform == "emscripten"
 numpy
-openpyxl
-psutil
-requests
-scikit-learn
+openpyxl; sys_platform != "emscripten"
+pandas
+psutil; sys_platform != "emscripten"
+requests; sys_platform != "emscripten"
+scikit-learn; sys_platform != "emscripten"
 scipy
-seaborn
-setuptools
+seaborn; sys_platform != "emscripten"
+setuptools; sys_platform != "emscripten"
 terrio>=0.11.0
 xarray

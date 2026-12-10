@@ -8,7 +8,6 @@ import os
 import sys
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-import leafmap
 import xarray as xr
 
 
@@ -224,6 +223,8 @@ def search_nasa_data(
     Returns:
         Union[List[dict], tuple]: The retrieved granules. If return_gdf is True, also returns the resulting GeoDataFrame.
     """
+
+    import leafmap
 
     if isinstance(bbox, list):
         bbox = tuple(bbox)
