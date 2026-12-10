@@ -80,6 +80,7 @@ nav = [
     { "emit module" = "emit.md" },
     { "emit_water_quality module" = "emit_water_quality.md" },
     { "pace_water_quality module" = "pace_water_quality.md" },
+    { "water_mask module" = "water_mask.md" },
     { "hypercoast module" = "hypercoast.md" },
     { "neon module" = "neon.md" },
     { "pace module" = "pace.md" },
