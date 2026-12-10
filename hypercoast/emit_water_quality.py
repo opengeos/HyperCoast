@@ -159,8 +159,13 @@ def _predict(l2w, *, output_dir, product=None):
 
     if output_dir is not None:
         destination = Path(output_dir).expanduser().resolve()
-        if destination.exists():
-            raise FileExistsError(f"Choose a new prediction directory: {destination}")
+        try:
+            # Create the directory here so cleanup only removes what this call made.
+            destination.mkdir(parents=True)
+        except FileExistsError:
+            raise FileExistsError(
+                f"Choose a new prediction directory: {destination}"
+            ) from None
         try:
             return predict(destination)
         except BaseException:

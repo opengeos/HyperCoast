@@ -5,6 +5,7 @@
 """Inference-only worker; isolated to preserve scaler module names and CPU settings."""
 
 import argparse
+import os
 from pathlib import Path
 
 import inference_runtime as ep
@@ -21,9 +22,9 @@ args = parser.parse_args()
 l2, out, modeldir, keys = args.l2w, args.out, args.modeldir, args.keys
 product_to_model = {"chla": "chla", "tss": "tss", "acdom": "acdom440"}
 model_keys = [product_to_model[key] for key in keys]
-out.mkdir(parents=True, exist_ok=False)
+out.mkdir(parents=True, exist_ok=True)
 
-torch.set_num_threads(4)
+torch.set_num_threads(min(4, os.cpu_count() or 1))
 models = ep.load_models(modeldir, torch.device("cpu"), products=model_keys)
 
 

@@ -152,3 +152,24 @@ def test_chla_prediction_end_to_end(tmp_path, monkeypatch):
     assert np.isfinite(chla.values.ravel()[2:]).all()
     assert (out / "predictions.nc").is_file()
     assert (out / "predictions.npz").is_file()
+
+
+def test_existing_output_dir_is_kept(tmp_path, monkeypatch):
+    """An existing output_dir raises FileExistsError and is left untouched."""
+    pytest.importorskip("netCDF4")
+    import netCDF4 as nc
+
+    l2w = tmp_path / "scene_L2W.nc"
+    with nc.Dataset(l2w, "w") as ds:
+        ds.createDimension("y", 1)
+        ds.createDimension("x", 1)
+        for name in ("lat", "lon", "Rrs_440"):
+            ds.createVariable(name, "f4", ("y", "x"))[:] = 0.0
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "keep.txt").write_text("keep")
+    monkeypatch.setattr(emit_water_quality, "find_spec", lambda name: object())
+    monkeypatch.setattr(emit_water_quality, "get_artifacts", lambda: tmp_path)
+    with pytest.raises(FileExistsError):
+        emit_water_quality.predict_emit_chla(str(l2w), output_dir=str(out))
+    assert (out / "keep.txt").read_text() == "keep"
