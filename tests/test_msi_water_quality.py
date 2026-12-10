@@ -207,3 +207,43 @@ def test_msi_preprocess_masks_netcdf_fill_values_and_keeps_band_count(tmp_path):
     assert not mask_rb[0, 0]
     assert int(mask_rb.sum()) == 3
     assert np.isnan(rrs_rb[0, 0]).all()
+
+
+def test_eval_singletons_do_not_activate_dummy_experts_or_advance_rng():
+    import torch
+
+    from hypercoast._msi_inference.moe_model import MoE_VAE
+
+    class TestExpert(torch.nn.Module):
+        def __init__(self, constant):
+            super().__init__()
+            self.constant = constant
+            self.calls = 0
+
+        def forward(self, x):
+            self.calls += 1
+            torch.randn_like(x)
+            return {"pred_y": x.new_full((x.shape[0], 1), self.constant)}
+
+    model = MoE_VAE(
+        input_dim=2,
+        output_dim=1,
+        latent_dim=2,
+        encoder_hidden_dims=[2],
+        decoder_hidden_dims=[2],
+        num_experts=3,
+        k=2,
+    ).eval()
+    model.experts = torch.nn.ModuleList(
+        [TestExpert(3.0), TestExpert(40.0), TestExpert(8.0)]
+    )
+    model.noisy_top_k_gating = lambda x, train: (
+        x.new_tensor([[0.6, 0.0, 0.4]]),
+        x.new_tensor([1.0, 0.0, 1.0]),
+    )
+    rng_before = torch.get_rng_state()
+    with torch.no_grad():
+        prediction = model(torch.tensor([[2.0, 3.0]]))["pred_y"]
+    torch.testing.assert_close(prediction, torch.tensor([[5.0]]))
+    assert [expert.calls for expert in model.experts] == [1, 0, 1]
+    assert torch.equal(torch.get_rng_state(), rng_before)

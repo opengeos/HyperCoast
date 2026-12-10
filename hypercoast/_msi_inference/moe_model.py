@@ -326,20 +326,32 @@ class MoE_VAE(LightningModule):
             importance
         ) + moe_weight * self.cv_squared(load)
 
+        # Keep the legacy route ordering used for fixed-seed inference, while
+        # excluding artificial padding rows from evaluation and predictions.
+        active = (gates > 0).any(dim=0).tolist()
         dispatcher = SparseDispatcher(self.num_experts, gates)
         expert_inputs = dispatcher.dispatch(x)
-        gates = dispatcher.expert_to_gates()
         expert_outputs = []
-        for i in range(self.num_experts):
-            input_i = expert_inputs[i]
-            if input_i.shape[0] > 0 and (not self.training or input_i.shape[0] > 1):
+        singletons = []
+        for i, input_i in enumerate(expert_inputs):
+            if active[i] and input_i.shape[0] > 1:
                 expert_outputs.append(self.experts[i](input_i)["pred_y"])
             else:
                 expert_outputs.append(
-                    torch.zeros(
-                        (input_i.shape[0], self.output_dim), device=input_i.device
-                    )
+                    input_i.new_zeros((input_i.shape[0], self.output_dim))
                 )
+                if not self.training and active[i] and input_i.shape[0] == 1:
+                    singletons.append((i, input_i))
+
+        if singletons:
+            # In the old implementation these routes did not draw latent noise.
+            # Use a separate RNG scope so fixing them does not change any of the
+            # already valid routes or the random stream of the next batch.
+            devices = [x.device.index] if x.is_cuda else []
+            with torch.random.fork_rng(devices=devices):
+                for i, input_i in singletons:
+                    expert_outputs[i] = self.experts[i](input_i)["pred_y"]
+
         pred_y = dispatcher.combine(expert_outputs)
         return {"pred_y": pred_y, "moe_loss": moe_loss}
 
