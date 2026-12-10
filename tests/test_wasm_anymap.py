@@ -159,9 +159,23 @@ def test_array_to_cog_bytes_roundtrip():
     assert r.height == 16
     assert r.count == 3
 
-    # Also test passing a terrio.Raster directly
-    cog_bytes2 = array_to_cog_bytes(r, compress="DEFLATE")
+    # Also test passing a terrio.Raster directly (including explicit overrides)
+    cog_bytes2 = array_to_cog_bytes(r, nodata=-9999.0, compress="DEFLATE")
     assert cog_bytes2[:4] in (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+")
+    r2 = terrio.open_bytes(cog_bytes2, "scene2.tif")
+    assert r2.nodata == -9999.0
+
+    # Verify 6-element GDAL geotransform tuple is preserved accurately
+    gdal_gt = (-90.5, 0.01, 0.0, 30.0, 0.0, -0.01)
+    raw_arr = np.ones((2, 8, 10), dtype=np.float32)
+    cog_bytes3 = array_to_cog_bytes(
+        raw_arr,
+        crs="EPSG:4326",
+        transform=gdal_gt,
+        transpose=True,
+    )
+    r3 = terrio.open_bytes(cog_bytes3, "scene3.tif")
+    assert tuple(round(v, 6) for v in r3.transform) == gdal_gt
 
 
 @pytest.mark.skipif(
@@ -271,11 +285,45 @@ def test_anymap_add_emit_and_add_pace():
     assert emit_call["kwargs"]["isBase64"] is True
     assert base64.b64decode(emit_call["kwargs"]["source"])[:4] == b"II*\x00"
 
-    # Synthetic PACE dataset uses Rrs variable
+    # Synthetic PACE dataset uses Rrs variable (already gridded)
     pace_ds = ds.rename({"reflectance": "Rrs"})
-    m.add_pace(pace_ds, wavelengths=[450, 650, 850], layer_name="PACE-test")
+    m.add_pace(
+        pace_ds,
+        wavelengths=[450, 650, 850],
+        gridded=True,
+        layer_name="PACE-test",
+    )
     pace_call = m._js_calls[-1]
     assert pace_call["method"] == "addCogWasmLayer"
     assert pace_call["kwargs"]["id"] == "PACE-test"
     assert pace_call["kwargs"]["isBase64"] is True
     assert base64.b64decode(pace_call["kwargs"]["source"])[:4] == b"II*\x00"
+
+    # EMIT has no registered extractor; extract_spectrum should fall back cleanly
+    emit_spec = m.extract_spectrum(-90.4, 29.92, layer_name="EMIT-test")
+    assert emit_spec.size == 4
+
+    # Failed add_dataset must preserve existing dataset registration
+    with pytest.raises(ValueError, match="no data variables"):
+        m.add_dataset(xr.Dataset(), layer_name="EMIT-test")
+    assert m.extract_spectrum(-90.4, 29.92, layer_name="EMIT-test").size == 4
+
+    # Projected (y, x, wavelength) Dataset extraction preserves variable and spectral dim
+    proj_ds = xr.Dataset(
+        {
+            "reflectance": (
+                ("y", "x", "wavelength"),
+                np.ones((6, 8, 4), dtype=np.float32),
+            )
+        },
+        coords={
+            "y": np.linspace(30.0, 29.9, 6),
+            "x": np.linspace(-90.5, -90.4, 8),
+            "wavelength": np.array([450.0, 550.0, 650.0, 750.0]),
+        },
+        attrs={"crs": "EPSG:4326"},
+    )
+    m.add_dataset(proj_ds, layer_name="projected-cube")
+    proj_spec = m.extract_spectrum(-90.45, 29.95, layer_name="projected-cube")
+    assert proj_spec.size == 4
+    assert "wavelength" in proj_spec.dims

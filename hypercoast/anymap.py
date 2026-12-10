@@ -26,8 +26,8 @@ except ImportError:
 
 
 def has_anymap() -> bool:
-    """Return True when ``anymap-ts`` is importable."""
-    return _MapLibreBase is not object
+    """Return True when ``anymap-ts>=0.18.0`` with WASM COG support is importable."""
+    return _MapLibreBase is not object and hasattr(_MapLibreBase, "add_cog_wasm_layer")
 
 
 def _to_cog_payload(
@@ -127,8 +127,9 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
         """Initialize the AnymapMap widget."""
         if not has_anymap():
             raise ImportError(
-                "anymap-ts is required for HyperCoast's WASM/MapLibre map backend. "
-                "Install it with: pip install anymap-ts"
+                "anymap-ts>=0.18.0 with cog-tiler-wasm support is required for "
+                "HyperCoast's WASM/MapLibre map backend. Install or upgrade it "
+                "with: pip install 'anymap-ts>=0.18.0'"
             )
         super().__init__(center=list(center), zoom=zoom, height=height, **kwargs)
         self._datasets: Dict[str, Dict[str, Any]] = {}
@@ -261,12 +262,14 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
         layer_name: str,
         dataset: Any,
         sensor: Optional[str] = None,
+        variable: Optional[str] = None,
     ) -> None:
         """Store a dataset for click-to-plot spectral extraction."""
         if isinstance(dataset, (xr.Dataset, xr.DataArray)):
             self._datasets[layer_name] = {
                 "dataset": dataset,
                 "sensor": sensor,
+                "variable": variable,
             }
 
     def add_dataset(
@@ -300,8 +303,10 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
             opacity: Layer opacity in ``[0, 1]``.
             **kwargs: Additional keyword arguments passed to :meth:`add_raster`.
         """
-        self._register_dataset(layer_name, source, sensor=None)
+        var_name: Optional[str] = None
         if isinstance(source, xr.Dataset):
+            if not source.data_vars:
+                raise ValueError("Dataset contains no data variables.")
             var_name = next(iter(source.data_vars))
             da = source[var_name]
         else:
@@ -321,6 +326,7 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
             opacity=opacity,
             **kwargs,
         )
+        self._register_dataset(layer_name, source, sensor=None, variable=var_name)
 
     def _add_sensor_layer(
         self,
@@ -349,8 +355,6 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
         if isinstance(source, (str, Path)):
             dataset = read_sensor(sensor, str(source), backend="terrio")
 
-        self._register_dataset(eff_layer_name, dataset, sensor=sensor)
-
         img_kwargs = dict(to_image_kwargs or {})
         if wavelengths is not None:
             img_kwargs["wavelengths"] = wavelengths
@@ -377,6 +381,7 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
             opacity=opacity,
             **kwargs,
         )
+        self._register_dataset(eff_layer_name, dataset, sensor=sensor)
 
     def add_emit(
         self,
@@ -446,7 +451,7 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
         visible: bool = True,
         opacity: float = 1.0,
         method: str = "nearest",
-        gridded: bool = True,
+        gridded: bool = False,
         **kwargs: Any,
     ) -> None:
         """Add a PACE OCI hyperspectral dataset to the map via ``cog-tiler-wasm``.
@@ -777,22 +782,45 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
         entry = self._datasets[target_name]
         ds = entry["dataset"]
         sensor = entry["sensor"]
+        var_name = entry.get("variable")
 
         if sensor is not None:
-            from .registry import extract_sensor
+            from .registry import extract_sensor, get_sensor
 
-            result = extract_sensor(sensor, ds, lat=lat, lon=lng, backend="terrio")
-            if isinstance(result, xr.Dataset):
-                return result[next(iter(result.data_vars))]
-            return result
+            handler = get_sensor(sensor)
+            if handler is not None and handler.extract is not None:
+                result = extract_sensor(sensor, ds, lat=lat, lon=lng, backend="terrio")
+                if isinstance(result, xr.Dataset):
+                    return result[next(iter(result.data_vars))]
+                return result
 
-        dims = set(ds.dims)
+        da = (
+            ds[var_name]
+            if isinstance(ds, xr.Dataset) and var_name and var_name in ds.data_vars
+            else (ds[next(iter(ds.data_vars))] if isinstance(ds, xr.Dataset) else ds)
+        )
+        dims = set(da.dims)
         if "latitude" in dims and "longitude" in dims:
-            da = ds[next(iter(ds.data_vars))] if isinstance(ds, xr.Dataset) else ds
             return da.sel(latitude=lat, longitude=lng, method="nearest")
         if "lat" in dims and "lon" in dims:
-            da = ds[next(iter(ds.data_vars))] if isinstance(ds, xr.Dataset) else ds
             return da.sel(lat=lat, lon=lng, method="nearest")
+        if "y" in dims and "x" in dims:
+            from .io_backend import get_crs
+
+            x_val, y_val = float(lng), float(lat)
+            crs = get_crs(ds) or get_crs(da)
+            if crs and str(crs).upper() not in ("EPSG:4326", "OGC:CRS84"):
+                try:
+                    import terrio
+
+                    xs, ys = terrio.transform_points([lng], [lat], "EPSG:4326", crs)
+                    x_val, y_val = float(xs[0]), float(ys[0])
+                except Exception:
+                    from .common import convert_coords
+
+                    coords = convert_coords([[lat, lng]], "EPSG:4326", crs)
+                    x_val, y_val = float(coords[0][0]), float(coords[0][1])
+            return da.sel(x=x_val, y=y_val, method="nearest")
 
         from .common import extract_spectral
 
@@ -886,8 +914,10 @@ def default_map_backend() -> str:
     import os
 
     env = os.environ.get("HYPERCOAST_MAP_BACKEND", "").strip().lower()
-    if env in ("anymap", "leafmap"):
-        return env
+    if env in ("anymap", "wasm", "maplibre"):
+        return "anymap"
+    if env == "leafmap":
+        return "leafmap"
     if is_wasm():
         return "anymap"
     try:

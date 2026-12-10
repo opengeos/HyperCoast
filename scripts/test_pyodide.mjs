@@ -36,10 +36,18 @@ const toInstall = [
   mountWheel(hypercoastWhl),
 ];
 if (anymapWhl) {
-  toInstall.push("anywidget", "traitlets", "xyzservices", mountWheel(anymapWhl));
+  toInstall.push(
+    "anywidget",
+    "ipywidgets",
+    "psygnal",
+    "traitlets",
+    "xyzservices",
+    mountWheel(anymapWhl),
+  );
 }
 
 pyodide.globals.set("wheels", toInstall);
+pyodide.globals.set("expect_anymap", Boolean(anymapWhl));
 await pyodide.runPythonAsync(`
 import micropip
 await micropip.install(list(wheels), deps=False)
@@ -74,6 +82,9 @@ assert (r.width, r.height, r.count) == (20, 16, 3)
 
 msg = f"hypercoast {hypercoast.__version__} + terrio {terrio.__version__} in Pyodide: ok"
 
+if expect_anymap:
+    assert hypercoast.has_anymap(), "anymap-ts wheel was provided but has_anymap() returned False"
+
 if hypercoast.has_anymap():
     m = hypercoast.Map()
     assert isinstance(m, hypercoast.AnymapMap)
@@ -82,6 +93,8 @@ if hypercoast.has_anymap():
     assert last["method"] == "addCogWasmLayer"
     assert last["kwargs"]["isBase64"] is True
     assert base64.b64decode(last["kwargs"]["source"])[:4] == b"II*\\x00"
+    spec = m.extract_spectrum(-90.4, 29.92, layer_name="EMIT-wasm")
+    assert spec.size == 3
     msg += " (anymap-ts cog-tiler-wasm ok)"
 
 msg

@@ -1,5 +1,5 @@
 affine
-anymap-ts; sys_platform == "emscripten"
+anymap-ts>=0.18.0; sys_platform == "emscripten"
 dask; sys_platform != "emscripten"
 earthaccess; sys_platform != "emscripten"
 geopandas; sys_platform != "emscripten"

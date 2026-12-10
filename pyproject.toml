@@ -56,7 +56,7 @@ legacy = [
 ]
 
 viz = [
-    "anymap-ts",
+    "anymap-ts>=0.18.0",
     "cartopy",
     "geopandas",
     "hvplot",
@@ -71,7 +71,7 @@ viz = [
 
 wasm = [
     "HyperCoast[core]",
-    "anymap-ts",
+    "anymap-ts>=0.18.0",
     "matplotlib",
 ]
 

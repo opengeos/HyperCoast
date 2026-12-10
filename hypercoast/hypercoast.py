@@ -161,8 +161,20 @@ from .tanager import (
 
 try:
     from .ui import SpectralWidget
-except ImportError:
-    SpectralWidget = None  # type: ignore[assignment]
+except ImportError as _ui_err:
+    _UI_IMPORT_ERROR = _ui_err
+
+    class SpectralWidget:  # type: ignore[no-redef]
+        """Placeholder raising an informative ImportError when UI extras are absent."""
+
+        def __init__(self, *args, **kwargs):
+            raise ImportError(
+                "SpectralWidget requires desktop Jupyter UI packages "
+                "(bqplot, ipyfilechooser, ipyleaflet, ipywidgets). "
+                "In WebAssembly/MapLibre maps, use AnymapMap.enable_spectral_click()."
+            ) from _UI_IMPORT_ERROR
+
+
 from .workflows import (
     WORKFLOW_PRESETS,
     WorkflowPreset,
