@@ -1812,8 +1812,10 @@ def _swap_failure(module_name, host_extensions, site_packages):
         for name in host_extensions:
             try:
                 mod = importlib.import_module(name)
-            except ModuleNotFoundError:
-                continue  # submodule does not exist in the venv's version
+            except ModuleNotFoundError as exc:
+                if exc.name == name:
+                    continue  # submodule does not exist in the venv's version
+                return f"{name} import failed: {exc}"
             except Exception as exc:
                 return f"{name} import failed: {exc}"
             if not _is_in_dir(mod, site_packages):
@@ -1837,6 +1839,10 @@ def _refresh_modules(module_names):
     swapping another would pair compiled code with the wrong NumPy (for
     example QGIS's Matplotlib with the venv's NumPy 2). A failed swap is
     remembered, and later calls keep the host packages without retrying.
+
+    Not thread-safe: it briefly removes packages from ``sys.modules``. It runs
+    once at venv activation, before the plugin starts any worker threads that
+    import these packages.
 
     Args:
         module_names: Top-level package names to refresh.
