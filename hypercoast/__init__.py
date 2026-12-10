@@ -29,5 +29,6 @@ from .pace_water_quality import (
     predict_pace_tss,
     predict_pace_water_quality,
 )
+from .water_mask import apply_water_mask
 
 __all__ = [name for name in globals() if not name.startswith("_")]
