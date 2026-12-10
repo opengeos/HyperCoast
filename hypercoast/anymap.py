@@ -64,19 +64,39 @@ def _auto_rescale(
     if vmin is not None and vmax is not None:
         return vmin, vmax
 
+    max_samples = 262_144
     arr: Optional[np.ndarray] = None
     if isinstance(data, xr.DataArray):
-        arr = np.asarray(data.values, dtype=np.float64)
+        if data.size > max_samples and data.ndim >= 2:
+            step = max(1, int(np.ceil((data.size / max_samples) ** (1.0 / data.ndim))))
+            indexers = {d: slice(None, None, step) for d in data.dims}
+            arr = np.asarray(data.isel(indexers).values, dtype=np.float32)
+        else:
+            arr = np.asarray(data.values, dtype=np.float32)
     elif isinstance(data, np.ndarray):
-        arr = np.asarray(data, dtype=np.float64)
+        if data.size > max_samples:
+            step = max(1, data.size // max_samples)
+            arr = np.asarray(data.ravel()[::step], dtype=np.float32)
+        else:
+            arr = np.asarray(data, dtype=np.float32)
     elif hasattr(data, "read") and not isinstance(data, (str, Path, bytes)):
         try:
-            arr = np.asarray(data.read(), dtype=np.float64)
+            raw = np.asarray(data.read(), dtype=np.float32)
+            if raw.size > max_samples:
+                step = max(1, raw.size // max_samples)
+                arr = raw.ravel()[::step]
+            else:
+                arr = raw
         except Exception:
             arr = None
     elif hasattr(data, "__array__"):
         try:
-            arr = np.asarray(data, dtype=np.float64)
+            raw = np.asarray(data, dtype=np.float32)
+            if raw.size > max_samples:
+                step = max(1, raw.size // max_samples)
+                arr = raw.ravel()[::step]
+            else:
+                arr = raw
         except Exception:
             arr = None
 

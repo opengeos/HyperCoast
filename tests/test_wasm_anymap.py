@@ -327,3 +327,23 @@ def test_anymap_add_emit_and_add_pace():
     proj_spec = m.extract_spectrum(-90.45, 29.95, layer_name="projected-cube")
     assert proj_spec.size == 4
     assert "wavelength" in proj_spec.dims
+
+
+@pytest.mark.skipif(not has_terrio(), reason="terrio is required")
+def test_export_to_image_in_memory_flips_south_up_transform():
+    """Ensure in-memory terrio export flips a caller-supplied south-up transform."""
+    from affine import Affine
+
+    from hypercoast.io_backend import export_to_image, prefer_terrio_raster
+
+    arr = np.array([[1.0, 2.0], [3.0, 4.0]], dtype=np.float32)
+    south_up = Affine(0.01, 0.0, -90.0, 0.0, 0.01, 29.0)
+    with prefer_terrio_raster():
+        raster = export_to_image(
+            arr, output=None, crs="EPSG:4326", transform=south_up, backend="terrio"
+        )
+    # Row 0 after north-up flip must be the former bottom row [3.0, 4.0]
+    read_arr = np.asarray(raster.read())
+    assert read_arr.shape == (1, 2, 2)
+    assert np.allclose(read_arr[0, 0], [3.0, 4.0])
+    assert raster.transform[5] < 0
