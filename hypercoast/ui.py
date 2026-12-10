@@ -208,6 +208,9 @@ class SpectralWidget(widgets.HBox):
                         # one on a different axis rather than mislabel it.
                         with self._output_widget:
                             self._output_widget.clear_output()
+                            # The figure is gone from the output; show it again
+                            # on the next valid click.
+                            self._show_plot = False
                             print(
                                 "This layer's wavelengths differ from the spectra "
                                 "already collected. Click reset to start over."

@@ -51,3 +51,18 @@ def test_emit_viz_rejects_mixed_retrieval_grids(layers):
     chla, tss, acdom = layers
     with pytest.raises(ValueError, match="geolocation"):
         viz_emit_water_quality(chla, tss.assign_coords(lon=tss.lon + 1), acdom)
+
+
+def test_emit_viz_accepts_transposed_retrievals(layers):
+    import matplotlib.pyplot as plt
+
+    chla, tss, acdom = layers
+    fig = viz_emit_water_quality(
+        chla, tss.transpose("x", "y", transpose_coords=False), acdom
+    )
+    try:
+        np.testing.assert_array_equal(
+            fig.axes[1].images[0].get_array().filled(np.nan), tss.values
+        )
+    finally:
+        plt.close(fig)

@@ -58,7 +58,8 @@ def viz_emit_water_quality(chla, tss, acdom, *, l2w=None, figsize=(14, 5), limit
         (acdom, "CDOM absorption at 440 nm", "m⁻¹", *limits["acdom"]),
     )
     if not all(
-        _same_grid(chla, layer) and layer.dims == chla.dims for layer, *_ in layers
+        _same_grid(chla, layer) and set(layer.dims) == set(chla.dims)
+        for layer, *_ in layers
     ):
         raise ValueError("All retrievals must share the same EMIT geolocation grid.")
     grid_dims = chla["lat"].dims
