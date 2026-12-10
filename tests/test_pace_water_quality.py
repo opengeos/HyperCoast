@@ -1,69 +1,71 @@
 # SPDX-FileCopyrightText: 2026 Bingqing Liu
-#
 # SPDX-License-Identifier: MIT
+"""Test native PACE water-quality dispatch and verified offline caching."""
 
-"""Tests for the optional PACE water-quality prediction bridge."""
-
-from types import SimpleNamespace
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import hypercoast
-from hypercoast import pace_water_quality
+from hypercoast import _pace_assets, pace_water_quality
 
 
-class TestPACEWaterQualityBridge(TestCase):
-    def test_calls_optional_backend(self):
+class TestNativePACE(TestCase):
+    def test_entry_points_keep_model_and_output_overrides(self):
         names = (
-            "predict_pace_chla",
-            "predict_pace_tss",
-            "predict_pace_acdom",
-            "predict_pace_water_quality",
+            ("chla", ("chla",)),
+            ("tss", ("tss",)),
+            ("acdom", ("acdom",)),
+            ("water_quality", ("chla", "tss", "acdom")),
         )
-        for name in names:
-            with self.subTest(name=name):
-                fn = Mock(return_value=object())
-                backend = SimpleNamespace(**{name: fn})
-                with patch.object(
-                    pace_water_quality, "import_module", return_value=backend
-                ):
-                    result = getattr(hypercoast, name)(
-                        "scene.nc", model_dir="models", output_dir="out"
-                    )
-                fn.assert_called_once_with(
-                    "scene.nc", model_dir="models", output_dir="out"
+        for name, products in names:
+            with (
+                self.subTest(name=name),
+                patch.object(pace_water_quality, "_predict") as fn,
+            ):
+                public = getattr(hypercoast, f"predict_pace_{name}")
+                self.assertIs(
+                    public("scene.nc", model_dir="models", output_dir="out"),
+                    fn.return_value,
                 )
-                self.assertIs(result, fn.return_value)
+                fn.assert_called_once_with("scene.nc", "models", "out", products)
 
-    def test_missing_backend(self):
-        with patch.object(
-            pace_water_quality,
-            "import_module",
-            side_effect=ModuleNotFoundError(name="coastal_water_quality"),
+    def test_default_artifact_is_cached_and_rechecked(self):
+        data = b"exact PACE test bytes"
+        name = "chl-a/test.pth"
+        with (
+            TemporaryDirectory() as folder,
+            patch.dict("os.environ", {"HYPERCOAST_CACHE_DIR": folder}),
+            patch.object(_pace_assets, "_HASHES", {name: sha256(data).hexdigest()}),
+            patch.object(
+                _pace_assets, "urlopen", side_effect=lambda *a, **k: BytesIO(data)
+            ) as request,
         ):
-            with self.assertRaisesRegex(ImportError, "Coastal Water Quality") as error:
-                hypercoast.predict_pace_water_quality("scene.nc")
-        self.assertIn('python -m pip install "git+', str(error.exception))
-        self.assertIn(
-            "git+https://github.com/bingqing-liu/Coastal-Water-Quality.git",
-            str(error.exception),
-        )
+            cache = _pace_assets.get_artifacts()
+            target = cache / name
+            self.assertEqual(target.read_bytes(), data)
+            self.assertEqual(_pace_assets.get_artifacts(), cache)
+            self.assertEqual(request.call_count, 1)
+            target.write_bytes(b"damaged")
+            self.assertEqual(_pace_assets.get_artifacts(), cache)
+            self.assertEqual(target.read_bytes(), data)
+            self.assertEqual(request.call_count, 2)
 
-    def test_older_backend(self):
-        with patch.object(
-            pace_water_quality, "import_module", return_value=SimpleNamespace()
+    def test_bad_artifact_is_not_published(self):
+        name = "chl-a/test.pth"
+        with (
+            TemporaryDirectory() as folder,
+            patch.dict("os.environ", {"HYPERCOAST_CACHE_DIR": folder}),
+            patch.object(
+                _pace_assets, "_HASHES", {name: sha256(b"reviewed").hexdigest()}
+            ),
+            patch.object(
+                _pace_assets, "urlopen", return_value=BytesIO(b"not reviewed")
+            ),
         ):
-            with self.assertRaisesRegex(ImportError, "predict_pace_tss") as error:
-                hypercoast.predict_pace_tss("scene.nc")
-        self.assertIn("python -m pip install --upgrade", str(error.exception))
-        self.assertIn("restart Python or the notebook kernel", str(error.exception))
-
-    def test_inner_import_error_is_not_hidden(self):
-        with patch.object(
-            pace_water_quality,
-            "import_module",
-            side_effect=ModuleNotFoundError(name="torch"),
-        ):
-            with self.assertRaises(ModuleNotFoundError) as context:
-                hypercoast.predict_pace_acdom("scene.nc")
-        self.assertEqual(context.exception.name, "torch")
+            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                _pace_assets.get_artifacts()
+            self.assertFalse((Path(folder) / _pace_assets._VERSION / name).exists())
