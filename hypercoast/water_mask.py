@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: HyperCoast contributors
 """Optional land/water filtering of native-grid water-quality retrievals."""
 
+import os
 from numbers import Integral
 
 import numpy as np
@@ -23,8 +24,46 @@ def _swath_coordinates(dataset):
     raise ValueError("Expected longitude/latitude or lon/lat in the retrieval dataset.")
 
 
+def _wrapped_gradient(values, axis):
+    """Return a central-difference gradient with steps wrapped into [-180, 180).
+
+    Each neighbor difference is wrapped before averaging, so a longitude step
+    across the antimeridian stays small regardless of the branch each row or
+    column happens to be on.
+
+    Args:
+        values (numpy.ndarray): Two-dimensional longitudes in degrees.
+        axis (int): Axis along which to differentiate.
+
+    Returns:
+        numpy.ndarray: Gradient with the same shape as ``values``.
+    """
+    step = np.diff(values, axis=axis)
+    step = (step + 180) % 360 - 180
+    first = np.take(step, [0], axis=axis)
+    last = np.take(step, [-1], axis=axis)
+    central = (
+        np.take(step, range(step.shape[axis] - 1), axis=axis)
+        + np.take(step, range(1, step.shape[axis]), axis=axis)
+    ) / 2
+    return np.concatenate([first, central, last], axis=axis)
+
+
 def _raster_fraction(lon, lat, mask_path, water_value, land_value, samples):
-    """Estimate mapped water coverage by subpixel sampling without resampling retrievals."""
+    """Estimate mapped water coverage by subpixel sampling without resampling retrievals.
+
+    Args:
+        lon (xarray.DataArray): Two-dimensional swath longitudes in degrees.
+        lat (xarray.DataArray): Two-dimensional swath latitudes in degrees.
+        mask_path (str or os.PathLike): Categorical EPSG:4326 GeoTIFF.
+        water_value (int): Raster value classified as water.
+        land_value (int): Raster value classified as land.
+        samples (int): Samples per direction within each swath footprint.
+
+    Returns:
+        xarray.DataArray: Water fraction on the swath grid, NaN where any sample
+        falls outside the raster or on an invalid or unclassified mask pixel.
+    """
     try:
         import rasterio
         from rasterio.windows import Window
@@ -36,11 +75,9 @@ def _raster_fraction(lon, lat, mask_path, water_value, land_value, samples):
 
     x = np.asarray(lon, dtype="float64")
     y = np.asarray(lat, dtype="float64")
-    # Local steps remain small across the antimeridian.
-    unwrapped = np.rad2deg(np.unwrap(np.deg2rad(np.nan_to_num(x)), axis=1))
-    dyx, dxx = np.gradient(unwrapped)
-    dyx = (dyx + 180) % 360 - 180
-    dxx = (dxx + 180) % 360 - 180
+    # Wrapped neighbor steps stay small across the antimeridian.
+    dyx = _wrapped_gradient(x, 0)
+    dxx = _wrapped_gradient(x, 1)
     dyy, dxy = np.gradient(y)
     known_geo = np.isfinite(x) & np.isfinite(y)
     good_neighbors = known_geo.copy()
@@ -50,6 +87,7 @@ def _raster_fraction(lon, lat, mask_path, water_value, land_value, samples):
     good_neighbors[:, :-1] &= known_geo[:, 1:]
     fraction = np.full(x.shape, np.nan, dtype="float32")
     offsets = (np.arange(samples) + 0.5) / samples - 0.5
+    di, dj = (a.ravel()[:, None, None] for a in np.meshgrid(offsets, offsets))
     with rasterio.open(mask_path) as source:
         transform = source.transform
         if (
@@ -65,56 +103,45 @@ def _raster_fraction(lon, lat, mask_path, water_value, land_value, samples):
             raise ValueError(
                 "Raster NoData must differ from the water and land classes."
             )
-        west, south, east, north = source.bounds
+        west = source.bounds.left
         for r in range(0, x.shape[0], 32):
             for c in range(0, x.shape[1], 64):
                 s = (slice(r, r + 32), slice(c, c + 64))
-                xx, yy = x[s], y[s]
-                mx = (np.abs(dxx[s]) + np.abs(dyx[s])) / 2
-                my = (np.abs(dxy[s]) + np.abs(dyy[s])) / 2
-                possible = (
-                    good_neighbors[s]
-                    & (xx + mx >= west)
-                    & (xx - mx <= east)
-                    & (yy + my >= south)
-                    & (yy - my <= north)
-                )
+                possible = good_neighbors[s]
                 if not possible.any():
                     continue
-                x0 = max(west, float(np.min((xx - mx)[possible])))
-                x1 = min(east, float(np.max((xx + mx)[possible])))
-                y0 = max(south, float(np.min((yy - my)[possible])))
-                y1 = min(north, float(np.max((yy + my)[possible])))
-                a = max(0, int(np.floor((x0 - transform.c) / transform.a)))
-                b = min(source.width, int(np.ceil((x1 - transform.c) / transform.a)))
-                l = max(0, int(np.floor((y1 - transform.f) / transform.e)))
-                h = min(source.height, int(np.ceil((y0 - transform.f) / transform.e)))
-                if b <= a or h <= l:
+                # Sample positions for every offset pair: (samples**2, rows, cols).
+                sample_x = x[s] + dxx[s] * di + dyx[s] * dj
+                sample_y = y[s] + dxy[s] * di + dyy[s] * dj
+                # Bring sample longitudes into the raster's longitude frame.
+                sample_x = west + (sample_x - west) % 360
+                col = (sample_x - transform.c) / transform.a
+                row = (sample_y - transform.f) / transform.e
+                inside = (
+                    possible
+                    & (col >= 0)
+                    & (col < source.width)
+                    & (row >= 0)
+                    & (row < source.height)
+                )
+                if not inside.any():
                     continue
-                block = source.read(1, window=Window(a, l, b - a, h - l))
-                wet = np.zeros(xx.shape, dtype="uint32")
-                known = np.zeros_like(wet)
-                for i in offsets:
-                    for j in offsets:
-                        px = (
-                            xx + dxx[s] * i + dyx[s] * j - transform.c
-                        ) / transform.a - a
-                        py = (
-                            yy + dxy[s] * i + dyy[s] * j - transform.f
-                        ) / transform.e - l
-                        ok = (
-                            possible
-                            & (px >= 0)
-                            & (px < b - a)
-                            & (py >= 0)
-                            & (py < h - l)
-                        )
-                        ix = np.where(ok, px, 0).astype(np.intp)
-                        iy = np.where(ok, py, 0).astype(np.intp)
-                        data = block[iy, ix]
-                        wet += ok & (data == water_value)
-                        known += ok & ((data == water_value) | (data == land_value))
-                fraction[s] = np.where(known == samples**2, wet / (samples**2), np.nan)
+                col = np.where(inside, col, 0).astype(np.intp)
+                row = np.where(inside, row, 0).astype(np.intp)
+                col0, col1 = int(col[inside].min()), int(col[inside].max()) + 1
+                row0, row1 = int(row[inside].min()), int(row[inside].max()) + 1
+                window = Window(col0, row0, col1 - col0, row1 - row0)
+                block = source.read(1, window=window)
+                valid = source.read_masks(1, window=window) > 0
+                ix = np.where(inside, col - col0, 0)
+                iy = np.where(inside, row - row0, 0)
+                data = block[iy, ix]
+                ok = inside & valid[iy, ix]
+                wet = (ok & (data == water_value)).sum(axis=0)
+                known = (ok & ((data == water_value) | (data == land_value))).sum(
+                    axis=0
+                )
+                fraction[s] = np.where(known == samples**2, wet / samples**2, np.nan)
     return xr.DataArray(fraction, dims=lon.dims, coords=lon.coords)
 
 
@@ -151,6 +178,8 @@ def apply_water_mask(
         remain missing. Unknown mask coverage remains NaN, including in the fraction.
 
     Raises:
+        TypeError: ``retrievals`` is not a Dataset, or ``mask`` is neither a
+            DataArray nor a path.
         ValueError: The threshold, class values, geolocation, or alignment are invalid.
         KeyError: A requested water-quality variable is absent.
         ImportError: Raster input requires rasterio (the HyperCoast legacy extra).
@@ -179,7 +208,7 @@ def apply_water_mask(
         fraction = mask.transpose(*template.dims)
         xr.align(template, fraction, join="exact")
         for key in ("longitude", "latitude", "lon", "lat"):
-            if key in retrievals.coords and retrievals[key].ndim == 2:
+            if key in retrievals.coords:
                 if key not in fraction.coords or not fraction[key].equals(
                     retrievals[key]
                 ):
@@ -189,7 +218,7 @@ def apply_water_mask(
         outside = ((fraction < 0) | (fraction > 1)).any()
         if bool(outside.compute()):
             raise ValueError("Water fractions must be between 0 and 1, or missing.")
-    else:
+    elif isinstance(mask, (str, os.PathLike)):
         if (
             water_value == land_value
             or not isinstance(samples, Integral)
@@ -202,6 +231,11 @@ def apply_water_mask(
         if lon.dims != template.dims:
             raise ValueError("Geolocation dimensions must match the retrieval grid.")
         fraction = _raster_fraction(lon, lat, mask, water_value, land_value, samples)
+    else:
+        raise TypeError(
+            "mask must be an aligned xarray.DataArray of water fractions or a "
+            f"path to a GeoTIFF, not {type(mask).__name__}."
+        )
     valid_water = fraction.notnull() & (fraction >= min_water_fraction)
     result = retrievals.copy(deep=False)
     for k in variables:
