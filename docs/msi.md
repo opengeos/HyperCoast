@@ -1,0 +1,3 @@
+# msi module
+
+::: hypercoast.msi
