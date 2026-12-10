@@ -32,6 +32,9 @@ CACHE_DIR = os.path.expanduser("~/.qgis_hypercoast")
 VENV_DIR = os.path.join(CACHE_DIR, "venv")
 _DLL_DIR_HANDLES = []
 _ADDED_DLL_DIRS = set()
+# Host-loaded packages whose swap to the venv copy failed in this process.
+# Retrying cannot succeed (the compiled modules stay loaded), so skip it.
+_KEPT_HOST_PACKAGES = set()
 
 
 def _log(message, level=Qgis.MessageLevel.Info):
@@ -1830,7 +1833,8 @@ def _refresh_modules(module_names):
     ``sys.modules`` is put back exactly as it was, so QGIS's own NumPy,
     Matplotlib, etc. keep working together. Keeping one host package while
     swapping another would pair compiled code with the wrong NumPy (for
-    example QGIS's Matplotlib with the venv's NumPy 2).
+    example QGIS's Matplotlib with the venv's NumPy 2). A failed swap is
+    remembered, and later calls keep the host packages without retrying.
 
     Args:
         module_names: Top-level package names to refresh.
@@ -1845,6 +1849,8 @@ def _refresh_modules(module_names):
         if name in sys.modules and not _is_in_dir(sys.modules[name], site_packages)
     ]
     if not host_loaded:
+        return
+    if _KEPT_HOST_PACKAGES.intersection(host_loaded):
         return
 
     snapshot = dict(sys.modules)
@@ -1871,10 +1877,28 @@ def _refresh_modules(module_names):
             _log(f"Cleared stale module {name} from sys.modules")
         return
 
-    for key in [key for key in sys.modules if key not in snapshot]:
-        del sys.modules[key]
-    sys.modules.update(snapshot)
+    # Undo only what this attempt imported: the refreshed package trees and
+    # anything loaded from the venv (e.g. the venv's contourpy pulled in by
+    # its matplotlib). Unrelated modules imported meanwhile are kept.
+    prefixes = tuple(name + "." for name in host_loaded)
+    for key, mod in list(sys.modules.items()):
+        if key in snapshot:
+            continue
+        if (
+            key in host_loaded
+            or key.startswith(prefixes)
+            or _is_in_dir(mod, site_packages)
+        ):
+            del sys.modules[key]
+    sys.modules.update(
+        {
+            key: mod
+            for key, mod in snapshot.items()
+            if key in host_loaded or key.startswith(prefixes)
+        }
+    )
     importlib.invalidate_caches()
+    _KEPT_HOST_PACKAGES.update(host_loaded)
     kept = ", ".join(
         f"{name} {getattr(snapshot[name], '__version__', '')}".strip()
         for name in host_loaded
@@ -1885,15 +1909,6 @@ def _refresh_modules(module_names):
         f"({failure}). Other packages still load from the venv.",
         Qgis.MessageLevel.Warning,
     )
-
-
-def _refresh_module(module_name):
-    """Refresh a single package; see :func:`_refresh_modules`.
-
-    Args:
-        module_name: Name of the module to refresh.
-    """
-    _refresh_modules([module_name])
 
 
 # ---------------------------------------------------------------------------

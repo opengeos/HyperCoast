@@ -83,6 +83,7 @@ def host_and_venv(monkeypatch, tmp_path):
     monkeypatch.setattr(
         venv_manager, "get_venv_site_packages", lambda: str(site_packages)
     )
+    monkeypatch.setattr(venv_manager, "_KEPT_HOST_PACKAGES", set())
     yield site_packages, host_modules
     for name in [k for k in sys.modules if k.startswith(("hcfake", "hcnewdep"))]:
         del sys.modules[name]
@@ -134,3 +135,35 @@ def test_refresh_modules_keeps_host_when_venv_import_fails(host_and_venv):
 
     assert sys.modules["hcfakepkg"] is host_modules["hcfakepkg"]
     assert sys.modules["hcfakepkg._ext"] is host_modules["hcfakepkg._ext"]
+
+
+def test_refresh_modules_rollback_keeps_unrelated_imports(host_and_venv, tmp_path):
+    """Rollback leaves modules imported from elsewhere (e.g. another thread)."""
+    site_packages, host_modules = host_and_venv
+    (site_packages / "hcfakepkg" / "__init__.py").write_text(
+        "import sys, types\n"
+        f"m = types.ModuleType('hcfakeother'); m.__file__ = {str(tmp_path / 'o.py')!r}\n"
+        "sys.modules['hcfakeother'] = m\n"
+        "raise ImportError('boom')\n"
+    )
+
+    venv_manager._refresh_modules(["hcfakepkg"])
+
+    assert sys.modules["hcfakepkg"] is host_modules["hcfakepkg"]
+    assert "hcfakeother" in sys.modules
+
+
+def test_refresh_modules_does_not_retry_failed_swap(host_and_venv, monkeypatch):
+    """After a failed swap, later calls keep the host copy without retrying."""
+    site_packages, host_modules = host_and_venv
+    (site_packages / "hcfakepkg" / "__init__.py").write_text("raise ImportError('x')\n")
+    venv_manager._refresh_modules(["hcfakepkg"])
+
+    attempts = []
+    monkeypatch.setattr(
+        venv_manager, "_swap_failure", lambda *args: attempts.append(args)
+    )
+    venv_manager._refresh_modules(["hcfakepkg"])
+
+    assert attempts == []
+    assert sys.modules["hcfakepkg"] is host_modules["hcfakepkg"]
