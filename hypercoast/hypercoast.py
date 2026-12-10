@@ -13,6 +13,7 @@ import leafmap
 import numpy as np
 import xarray as xr
 
+from ._emit_water_quality_viz import viz_emit_water_quality
 from .appeears import (
     AppEEARSClient,
     appeears_area_task,
@@ -76,6 +77,7 @@ from .emit import (
     plot_emit,
     read_emit,
     read_emit_l2w,
+    show_emit_l2w_spectrum,
     viz_emit,
 )
 from .enmap import enmap_to_image, extract_enmap, read_enmap
@@ -271,6 +273,7 @@ __all__ = [
     "search_tanager",
     "sensor_to_image",
     "set_io_backend",
+    "show_emit_l2w_spectrum",
     "show_field_data",
     "spectral_angle",
     "spectral_anomaly",
@@ -286,6 +289,7 @@ __all__ = [
     "to_zarr",
     "view_pace_pixel_locations",
     "viz_emit",
+    "viz_emit_water_quality",
     "viz_pace",
     "viz_pace_chla",
     "wyvern_to_image",
@@ -651,6 +655,62 @@ class Map(leafmap.Map):
         self.cog_layer_dict[layer_name]["xds"] = xds
         self.cog_layer_dict[layer_name]["hyper"] = "EMIT"
         self._update_band_names(layer_name, wavelengths)
+
+    def add_emit_l2w(
+        self,
+        source,
+        wavelengths=None,
+        colormap="viridis",
+        vmin=None,
+        vmax=None,
+        layer_name="EMIT L2W",
+        max_distance_m=130,
+        zoom_to_layer=True,
+    ):
+        """Display one ACOLITE Rrs band; add "spectral" to inspect native spectra.
+
+        Only pixels with positive, finite Rrs near 559 nm (the water mask
+        also used for clicks) and at the preview wavelength are drawn.
+
+        Args:
+            source: ACOLITE L2W file path or Dataset from read_emit_l2w().
+            wavelengths: One preview wavelength in nm (default 559).
+            colormap: Matplotlib colormap name.
+            vmin: Optional lower Rrs display limit (sr^-1).
+            vmax: Optional upper Rrs display limit (sr^-1).
+            layer_name: Name used in the layer and spectral menus.
+            max_distance_m: Reject clicks too far from the native pixel center.
+            zoom_to_layer: Center the map on this scene.
+        """
+        from ipyleaflet import ImageOverlay
+
+        from ._emit_l2w_viewer import _Scene
+
+        waves = np.atleast_1d(559 if wavelengths is None else wavelengths).astype(float)
+        if waves.size != 1 or not 400 <= waves.item() <= 900:
+            raise ValueError("Choose one display wavelength between 400 and 900 nm.")
+        if not hasattr(self, "cog_layer_dict"):
+            self.cog_layer_dict = {}
+        if layer_name in self.cog_layer_dict:
+            raise ValueError(f"Choose a unique layer name: {layer_name}")
+        wave = waves.item()
+        scene = (
+            _Scene.from_dataset(source, wavelength=wave)
+            if isinstance(source, xr.Dataset)
+            else _Scene(source, wavelength=wave)
+        )
+        uri, bounds, _, _ = scene.overlay_data(max_distance_m, colormap, vmin, vmax)
+        layer = ImageOverlay(url=uri, bounds=bounds, name=layer_name)
+        self.add(layer)
+        self.cog_layer_dict[layer_name] = {
+            "hyper": "EMIT_L2W",
+            "xds": source if isinstance(source, xr.Dataset) else None,
+            "source": scene,
+            "max_distance_m": max_distance_m,
+            "layer": layer,
+        }
+        if zoom_to_layer:
+            self.fit_bounds(bounds)
 
     def add_pace(
         self,

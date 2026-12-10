@@ -772,6 +772,24 @@ def emit_to_image(
     return export_to_image(ds, output=output, backend=active, transpose=False, **kwargs)
 
 
+def show_emit_l2w_spectrum(l2w, *, wavelength=559, xlim=(400, 900), max_distance_m=130):
+    """Show a map of an ACOLITE EMIT L2W scene; click it to plot native Rrs.
+
+    Args:
+        l2w: ACOLITE EMIT L2W NetCDF path.
+        wavelength: Requested preview wavelength in nm.
+        xlim: Spectrum display range in nm (native 400-900 nm data).
+        max_distance_m: Maximum distance in meters between the click and the
+            center of the nearest native pixel; farther clicks are rejected.
+
+    Returns:
+        A Jupyter widget, or displays an inline viewer in Colab.
+    """
+    from ._emit_l2w_viewer import show_emit_l2w_spectrum as show
+
+    return show(l2w, wavelength=wavelength, xlim=xlim, max_distance_m=max_distance_m)
+
+
 ########### This source code below is adapted from the EMIT-Data-Resource repository ###########
 ########### It is licensed under the Apache License 2.0 ########################################
 

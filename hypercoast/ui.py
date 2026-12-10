@@ -101,7 +101,9 @@ class SpectralWidget(widgets.HBox):
         )
 
         def settings_btn_click(_):
-
+            layer = self._host_map.cog_layer_dict.get(layers_widget.value)
+            if layer is None or layer.get("hyper") == "EMIT_L2W":
+                return  # The preview band and colors are chosen in add_emit_l2w().
             self._host_map._add_layer_editor(
                 position="topright",
                 layer_dict=self._host_map.cog_layer_dict[layers_widget.value],
@@ -189,6 +191,42 @@ class SpectralWidget(widgets.HBox):
             lon = latlon[1]
             if kwargs.get("type") == "click" and self._host_map._layer_editor is None:
                 layer_name = layers_widget.value
+                layer = self._host_map.cog_layer_dict[layer_name]
+                l2w_hit = None
+                if layer["hyper"] == "EMIT_L2W":
+                    l2w_hit = layer["source"].pick(lat, lon, layer["max_distance_m"])
+                    if l2w_hit is None:
+                        with self._output_widget:
+                            self._output_widget.clear_output()
+                            self._show_plot = False
+                            print(
+                                "No valid Rrs at this pixel. "
+                                "Choose a colored water pixel."
+                            )
+                        return
+                    waves = np.asarray(layer["source"].wavelengths)
+                    stored = self._host_map._spectral_data.get("wavelength")
+                    if stored is not None and not np.array_equal(
+                        np.asarray(stored), waves
+                    ):
+                        # Spectra share one wavelength column; refuse to store
+                        # one on a different axis rather than mislabel it.
+                        with self._output_widget:
+                            self._output_widget.clear_output()
+                            # The figure is gone from the output; show it again
+                            # on the next valid click.
+                            self._show_plot = False
+                            print(
+                                "This layer's wavelengths differ from the spectra "
+                                "already collected. Click reset to start over."
+                            )
+                        return
+                    row, col, _ = l2w_hit
+                    lat, lon = (
+                        float(field[row, col])
+                        for field in (layer["source"].lat, layer["source"].lon)
+                    )
+                    latlon = (lat, lon)
 
                 if not hasattr(self._host_map, "_plot_markers"):
                     self._host_map._plot_markers = []
@@ -207,6 +245,14 @@ class SpectralWidget(widgets.HBox):
                     da = extract_spectral(ds, lat, lon)
                     xlabel = "Band"
                     ylabel = "Value"
+
+                elif layer["hyper"] == "EMIT_L2W":
+                    _, _, values = l2w_hit
+                    da = xr.DataArray(
+                        values, dims=["wavelength"], coords={"wavelength": waves}
+                    )
+                    ylabel = "Rrs (sr⁻¹)"
+                    self._host_map._spectral_data.setdefault("wavelength", waves)
 
                 elif self._host_map.cog_layer_dict[layer_name]["hyper"] == "EMIT":
                     da = ds.sel(latitude=lat, longitude=lon, method="nearest")[
@@ -275,7 +321,8 @@ class SpectralWidget(widgets.HBox):
                 self._host_map._spectral_data[f"({lat:.4f} {lon:.4f})"] = da.values
 
                 if self._host_map.cog_layer_dict[layer_name]["hyper"] != "XARRAY":
-                    da[da < 0] = np.nan
+                    if layer["hyper"] != "EMIT_L2W":
+                        da[da < 0] = np.nan
                     x_axis_options = {"label_offset": "30px"}
                 else:
                     x_axis_options = {
