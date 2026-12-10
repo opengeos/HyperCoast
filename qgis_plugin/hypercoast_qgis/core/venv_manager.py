@@ -15,6 +15,7 @@ SPDX-License-Identifier: MIT
 """
 
 import importlib
+import importlib.machinery
 import importlib.metadata
 import os
 import platform
@@ -24,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import warnings
 
 from qgis.core import Qgis, QgsMessageLog
 
@@ -31,6 +33,9 @@ CACHE_DIR = os.path.expanduser("~/.qgis_hypercoast")
 VENV_DIR = os.path.join(CACHE_DIR, "venv")
 _DLL_DIR_HANDLES = []
 _ADDED_DLL_DIRS = set()
+# Host-loaded packages whose swap to the venv copy failed in this process.
+# Retrying cannot succeed (the compiled modules stay loaded), so skip it.
+_KEPT_HOST_PACKAGES = set()
 
 
 def _log(message, level=Qgis.MessageLevel.Info):
@@ -1605,8 +1610,7 @@ def ensure_venv_packages_available(plugin_dir=None):
     ]
     if not h5py_from_qgis:
         refresh_list.append("h5py")
-    for module_name in refresh_list:
-        _refresh_module(module_name)
+    _refresh_modules(refresh_list)
 
     # Invalidate import caches so Python re-scans directories
     importlib.invalidate_caches()
@@ -1732,32 +1736,191 @@ def _import_check_in_venv(module_name):
     return True, (result.stdout or "").strip()
 
 
-def _refresh_module(module_name):
-    """Remove a module from sys.modules if it was loaded from outside the venv.
-
-    This forces Python to re-import the module from the venv's site-packages
-    on the next import.
+def _is_in_dir(mod, directory):
+    """Return True if a module's file lives under ``directory``.
 
     Args:
-        module_name: Name of the module to refresh.
+        mod: A module object.
+        directory: Directory path to test against.
+
+    Returns:
+        bool: True when the module's ``__file__`` is inside ``directory``
+        (compared case-insensitively on Windows).
+    """
+    mod_file = getattr(mod, "__file__", "") or ""
+    if not mod_file:
+        return False
+    prefix = os.path.normcase(os.path.join(os.path.abspath(directory), ""))
+    return os.path.normcase(os.path.abspath(mod_file)).startswith(prefix)
+
+
+def _is_extension_module(mod):
+    """Return True if a module was loaded from a compiled extension file.
+
+    Args:
+        mod: A module object.
+
+    Returns:
+        bool: True for ``.pyd`` / ``.so`` modules.
+    """
+    mod_file = (getattr(mod, "__file__", "") or "").lower()
+    return mod_file.endswith(tuple(importlib.machinery.EXTENSION_SUFFIXES))
+
+
+def _package_modules(module_name):
+    """Return the sys.modules entries for a package and its submodules.
+
+    Args:
+        module_name: Top-level package name.
+
+    Returns:
+        dict: Mapping of module name to module object.
+    """
+    prefix = module_name + "."
+    return {
+        key: mod
+        for key, mod in list(sys.modules.items())
+        if key == module_name or key.startswith(prefix)
+    }
+
+
+def _swap_failure(module_name, host_extensions, site_packages):
+    """Import a package from the venv and check its compiled parts.
+
+    A compiled extension module that is already loaded in the process cannot
+    be replaced by another copy: Python (pybind11 modules in particular)
+    hands back the module that is already loaded. Swapping a package such as
+    Matplotlib out from under QGIS then produces a hybrid with the venv's
+    Python files and QGIS's compiled ``ft2font``, which fails with errors
+    like ``cannot import name 'CharacterCodeType'`` when the versions differ.
+
+    Args:
+        module_name: Top-level package name.
+        host_extensions: Names of the compiled submodules QGIS had loaded.
+        site_packages: Path to the venv site-packages directory.
+
+    Returns:
+        str or None: A description of the failure, or None when every
+        compiled submodule now comes from the venv.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            importlib.import_module(module_name)
+        except Exception as exc:
+            return f"import failed: {exc}"
+        for name in host_extensions:
+            try:
+                mod = importlib.import_module(name)
+            except ModuleNotFoundError as exc:
+                if exc.name == name:
+                    continue  # submodule does not exist in the venv's version
+                return f"{name} import failed: {exc}"
+            except Exception as exc:
+                return f"{name} import failed: {exc}"
+            if not _is_in_dir(mod, site_packages):
+                return f"{name} still loads from {getattr(mod, '__file__', '?')}"
+    return None
+
+
+def _refresh_modules(module_names):
+    """Replace host-loaded packages with the venv's copies, when that is safe.
+
+    Packages loaded from outside the venv (typically by QGIS itself) are
+    removed from ``sys.modules`` so the next import picks up the venv's
+    site-packages. Pure-Python packages swap cleanly. A package whose
+    compiled extension modules are already loaded is imported from the venv
+    straight away and checked (see :func:`_swap_failure`), because such a
+    module cannot be replaced in a running process.
+
+    The swap is all or nothing: if any compiled package cannot be swapped,
+    ``sys.modules`` is put back exactly as it was, so QGIS's own NumPy,
+    Matplotlib, etc. keep working together. Keeping one host package while
+    swapping another would pair compiled code with the wrong NumPy (for
+    example QGIS's Matplotlib with the venv's NumPy 2). A failed swap is
+    remembered, and later calls keep the host packages without retrying.
+
+    Not thread-safe: it briefly removes packages from ``sys.modules``. It runs
+    once at venv activation, before the plugin starts any worker threads that
+    import these packages.
+
+    Args:
+        module_names: Top-level package names to refresh.
     """
     site_packages = get_venv_site_packages()
-    if module_name in sys.modules:
-        mod = sys.modules[module_name]
-        mod_file = getattr(mod, "__file__", "") or ""
-        # If the module was loaded from outside our venv, remove it.
-        # Use normcase() so the check is case-insensitive on Windows.
-        if site_packages and os.path.normcase(site_packages) not in os.path.normcase(
-            mod_file
+    if not site_packages:
+        return
+
+    host_loaded = [
+        name
+        for name in module_names
+        if name in sys.modules and not _is_in_dir(sys.modules[name], site_packages)
+    ]
+    if not host_loaded:
+        return
+    # Keyed by package name on purpose: the host's compiled modules stay
+    # loaded for the life of the process, so no later attempt (even after
+    # the venv is rebuilt) can succeed. The whole set stays with the host,
+    # keeping it consistent; a QGIS restart is needed to use the venv copies.
+    if _KEPT_HOST_PACKAGES.intersection(host_loaded):
+        return
+
+    snapshot = dict(sys.modules)
+    host_extensions = {}
+    for name in host_loaded:
+        modules = _package_modules(name)
+        host_extensions[name] = sorted(
+            key for key, mod in modules.items() if _is_extension_module(mod)
+        )
+        for key in modules:
+            del sys.modules[key]
+
+    importlib.invalidate_caches()
+    failure = None
+    for name in host_loaded:
+        if host_extensions[name]:
+            failure = _swap_failure(name, host_extensions[name], site_packages)
+            if failure:
+                failure = f"{name}: {failure}"
+                break
+
+    if failure is None:
+        for name in host_loaded:
+            _log(f"Cleared stale module {name} from sys.modules")
+        return
+
+    # Undo only what this attempt imported: the refreshed package trees and
+    # anything loaded from the venv (e.g. the venv's contourpy pulled in by
+    # its matplotlib). Unrelated modules imported meanwhile are kept.
+    prefixes = tuple(name + "." for name in host_loaded)
+    for key, mod in list(sys.modules.items()):
+        if key in snapshot:
+            continue
+        if (
+            key in host_loaded
+            or key.startswith(prefixes)
+            or _is_in_dir(mod, site_packages)
         ):
-            to_remove = [
-                key
-                for key in sys.modules
-                if key == module_name or key.startswith(module_name + ".")
-            ]
-            for key in to_remove:
-                del sys.modules[key]
-            _log(f"Cleared stale module {module_name} from sys.modules")
+            del sys.modules[key]
+    sys.modules.update(
+        {
+            key: mod
+            for key, mod in snapshot.items()
+            if key in host_loaded or key.startswith(prefixes)
+        }
+    )
+    importlib.invalidate_caches()
+    _KEPT_HOST_PACKAGES.update(host_loaded)
+    kept = ", ".join(
+        f"{name} {getattr(snapshot[name], '__version__', '')}".strip()
+        for name in host_loaded
+    )
+    _log(
+        f"Keeping the packages QGIS already loaded ({kept}): compiled modules "
+        f"loaded in this process cannot be replaced by the venv copies "
+        f"({failure}). Other packages still load from the venv.",
+        Qgis.MessageLevel.Warning,
+    )
 
 
 # ---------------------------------------------------------------------------

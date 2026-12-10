@@ -166,3 +166,24 @@ def test_mismatched_rgb_sibling_is_skipped_with_a_warning(tmp_path):
     with pytest.warns(UserWarning, match="RGB background"):
         uri, *_ = scene.overlay_data(130)
     assert uri.startswith("data:image/png;base64,")
+
+
+def test_read_emit_l2w_dataset_feeds_the_map(tmp_path):
+    import pytest
+
+    path = _write_l2w(tmp_path / "scene_L2W.nc")
+    for backend in ("legacy", "terrio"):
+        try:
+            ds = hypercoast.read_emit_l2w(path, chunks=None, backend=backend)
+        except (ImportError, ValueError) as error:
+            if backend == "terrio":
+                pytest.skip(f"terrio backend unavailable: {error}")
+            raise
+        with ds:
+            m = hypercoast.Map()
+            m.add_emit_l2w(ds, zoom_to_layer=False)
+            m.add("spectral", xlim=(400, 900))
+            m._interaction_callbacks(type="click", coordinates=[28.001, -94.0])
+            np.testing.assert_allclose(
+                m._spectral_data["(28.0010 -94.0000)"], [0.001, 0.004]
+            )
