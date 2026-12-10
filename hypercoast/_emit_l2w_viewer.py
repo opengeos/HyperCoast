@@ -15,7 +15,6 @@ from ipywidgets import HTML, HBox, Image, Layout, VBox
 from matplotlib import colormaps
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
-from netCDF4 import Dataset
 from PIL import Image as PILImage
 from scipy.spatial import cKDTree
 
@@ -38,6 +37,8 @@ def _xyz(lat, lon):
 class _Scene:
     def __init__(self, path, wavelength=559):
         self.path = path
+        from netCDF4 import Dataset
+
         with Dataset(path) as ds:
             self.lat = _float_array(ds["lat"][:])
             self.lon = _float_array(ds["lon"][:])
@@ -86,8 +87,10 @@ class _Scene:
         scene.lat = dataset.lat.values
         scene.lon = dataset.lon.values
         # Align the cube with the 2-D geolocation so band slices match lat/lon.
-        data = dataset.Rrs.transpose(*dataset.lat.dims, "wavelength").sel(
-            wavelength=slice(400, 900)
+        data = (
+            dataset.Rrs.transpose(*dataset.lat.dims, "wavelength")
+            .sortby("wavelength")
+            .sel(wavelength=slice(400, 900))
         )
         if not data.sizes["wavelength"]:
             raise ValueError("No native Rrs bands between 400 and 900 nm.")
@@ -130,6 +133,8 @@ class _Scene:
             pixel = dict(zip(self.dataset.lat.dims, (row, col)))
             rrs = self.dataset.Rrs.isel(pixel).sel(wavelength=self.wavelengths).values
         else:
+            from netCDF4 import Dataset
+
             with Dataset(self.path) as ds:
                 rrs = [
                     _float_array(ds[name][row, col]).item() for name in self.variables
@@ -162,9 +167,8 @@ class _Scene:
             raise ValueError(
                 f"No positive finite Rrs at {self.preview_nm:g} nm to plot."
             )
-        valid = preview_valid.ravel()[pixels] & (
-            d.reshape(xx.shape) * _EARTH_RADIUS_M <= max_distance_m
-        )
+        in_scene = d.reshape(xx.shape) * _EARTH_RADIUS_M <= max_distance_m
+        valid = preview_valid.ravel()[pixels] & in_scene
         low, high = np.percentile(self.preview[preview_valid], [2, 98])
         if vmin is not None or vmax is not None:
             low = low if vmin is None else vmin
@@ -177,7 +181,6 @@ class _Scene:
             rgba = np.zeros((*pixels.shape, 4), dtype=np.uint8)
         else:
             rgba = rgba.reshape(-1, 4)[pixels].copy()
-        in_scene = d.reshape(xx.shape) * _EARTH_RADIUS_M <= max_distance_m
         rgba[~in_scene, 3] = 0
         colors = colormaps[colormap](np.clip(scale, 0, 1))[..., :3] * 255
         blend = np.where(rgba[..., 3, None] > 0, 0.78, 1.0)[valid]

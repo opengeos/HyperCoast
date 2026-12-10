@@ -12,7 +12,6 @@ import re
 from pathlib import Path
 
 import numpy as np
-from netCDF4 import Dataset
 
 
 def _values(variable):
@@ -70,6 +69,8 @@ def rgb_on_l2w(l2w, rgb_source=None):
     outside the source scene. Fails on mismatched geolocation instead of
     silently overlaying an unrelated or misaligned RGB.
     """
+    from netCDF4 import Dataset
+
     with Dataset(l2w) as ds:
         geo = _geo(ds)
         date = getattr(ds, "isodate", None)
