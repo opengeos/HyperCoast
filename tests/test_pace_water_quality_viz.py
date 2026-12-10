@@ -8,7 +8,7 @@ import pytest
 import xarray as xr
 
 from hypercoast import viz_pace_water_quality
-from hypercoast._pace_water_quality_viz import _display_grid
+from hypercoast._pace_water_quality_viz import _display_grid, _read_rgb
 
 matplotlib.use("Agg")
 
@@ -49,7 +49,9 @@ def test_no_rgb_and_no_input_mutation():
     try:
         assert len(figure.axes) == 6
         assert all(len(ax.images) == 1 for ax in figure.axes[:3])
-        assert all(np.ma.getmaskarray(ax.images[0].get_array()).any() for ax in figure.axes[:3])
+        assert all(
+            np.ma.getmaskarray(ax.images[0].get_array()).any() for ax in figure.axes[:3]
+        )
         for before, after in zip(original, layers):
             xr.testing.assert_identical(before, after)
     finally:
@@ -61,3 +63,95 @@ def test_reject_mismatched_prediction_navigation():
     tss = tss.assign_coords(longitude=tss.longitude + 0.002)
     with pytest.raises(ValueError, match="same native PACE AOP grid"):
         viz_pace_water_quality(chla, tss, acdom)
+
+
+def _make_sfrefl(path, layout="cube", wavelengths=(450.0, 555.0, 665.0)):
+    """Write a tiny synthetic PACE L2 SFREFL NetCDF.
+
+    Args:
+        path: Output file path.
+        layout: ``"cube"`` for a 3D ``rhos`` variable or ``"bands"`` for
+            per-wavelength ``rhos_<nm>`` variables.
+        wavelengths: Band centers in nanometers.
+
+    Returns:
+        The output path.
+    """
+    netCDF4 = pytest.importorskip("netCDF4")
+    lon, lat = np.meshgrid(np.linspace(-90.02, -89.98, 5), np.linspace(29.98, 30.02, 5))
+    with netCDF4.Dataset(path, "w") as nc:
+        nc.createDimension("number_of_lines", 5)
+        nc.createDimension("pixels_per_line", 5)
+        nc.createDimension("wavelength_3d", len(wavelengths))
+        nav = nc.createGroup("navigation_data")
+        dims = ("number_of_lines", "pixels_per_line")
+        nav.createVariable("longitude", "f4", dims)[:] = lon
+        nav.createVariable("latitude", "f4", dims)[:] = lat
+        geo = nc.createGroup("geophysical_data")
+        cube = np.stack(
+            [np.full((5, 5), 0.02 * (k + 1), dtype=np.float32) for k in range(3)],
+            axis=-1,
+        )
+        if layout == "cube":
+            var = geo.createVariable("rhos", "f4", (*dims, "wavelength_3d"))
+            var[:] = cube[..., : len(wavelengths)]
+        else:
+            for k, wl in enumerate(wavelengths):
+                geo.createVariable(f"rhos_{int(wl)}", "f4", dims)[:] = cube[..., k]
+        sbp = nc.createGroup("sensor_band_parameters")
+        sbp.createVariable("wavelength_3d", "f4", ("wavelength_3d",))[:] = wavelengths
+    return path
+
+
+@pytest.mark.parametrize("backend", ["terrio", "legacy"])
+@pytest.mark.parametrize("layout", ["cube", "bands"])
+def test_read_rgb_layouts_and_backends(tmp_path, layout, backend):
+    if backend == "terrio":
+        pytest.importorskip("terrio")
+    path = _make_sfrefl(tmp_path / "sfrefl.nc", layout)
+    lon, lat, rgb = _read_rgb(path, backend=backend)
+    assert lon.shape == lat.shape == rgb.shape[:2] == (5, 5)
+    # Red, green, blue order: 665, 555, 450 nm.
+    np.testing.assert_allclose(rgb[0, 0], [0.06, 0.04, 0.02], rtol=1e-6)
+
+
+def test_read_rgb_rejects_missing_bands(tmp_path):
+    path = _make_sfrefl(tmp_path / "sfrefl.nc", "bands", (450.0, 555.0, 865.0))
+    with pytest.raises(ValueError, match="red, green, or blue"):
+        _read_rgb(path)
+
+
+def test_sfrefl_background_and_vmax(tmp_path):
+    import matplotlib.pyplot as plt
+
+    path = _make_sfrefl(tmp_path / "sfrefl.nc")
+    figure = viz_pace_water_quality(
+        *_layers(),
+        sfrefl=path,
+        vmax=(10, 20, 0.5),
+        cmap=plt.get_cmap("jet").with_extremes(bad="red"),
+    )
+    try:
+        for ax, high in zip(figure.axes[:3], (10, 20, 0.5)):
+            background, overlay = ax.images
+            assert background.get_array().shape[-1] == 4
+            assert overlay.get_clim() == (0, high)
+            assert overlay.get_cmap().get_bad()[-1] == 0
+    finally:
+        plt.close(figure)
+
+
+def test_bounds_validation_and_0_360_longitudes():
+    import matplotlib.pyplot as plt
+
+    chla, tss, acdom = _layers()
+    with pytest.raises(ValueError, match="antimeridian"):
+        viz_pace_water_quality(chla, tss, acdom, bounds=(-89, -91, 29, 31))
+    with pytest.raises(ValueError, match="single row or column"):
+        viz_pace_water_quality(chla[:, :1], tss[:, :1], acdom[:, :1])
+    shifted = [x.assign_coords(longitude=x.longitude + 360) for x in (chla, tss, acdom)]
+    figure = viz_pace_water_quality(*shifted)
+    try:
+        assert figure.axes[0].images[0].get_extent()[0] < 0
+    finally:
+        plt.close(figure)
