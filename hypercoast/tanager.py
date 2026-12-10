@@ -7,16 +7,26 @@ wavelength metadata from inside the file when available, falling back to a
 caller-supplied STAC URL only when necessary.
 """
 
+from __future__ import annotations
+
 import os
 import re
 import warnings
 from datetime import datetime, timezone
 from typing import List, Optional, Tuple, Union
 
-import matplotlib.pyplot as plt
 import numpy as np
-import requests
 import xarray as xr
+
+try:
+    import matplotlib.pyplot as plt
+except ImportError:
+    plt = None  # type: ignore[assignment]
+
+try:
+    import requests
+except ImportError:
+    requests = None  # type: ignore[assignment]
 
 from .common import download_file
 from .io_backend import (

@@ -12,7 +12,10 @@ from urllib.parse import urljoin, urlsplit
 from uuid import UUID
 from zipfile import BadZipFile, ZipFile
 
-import requests
+try:
+    import requests
+except ImportError:
+    requests = None  # type: ignore[assignment]
 
 _CATALOGUE = "https://catalogue.dataspace.copernicus.eu/odata/v1/Products"
 _DOWNLOAD = "https://download.dataspace.copernicus.eu/odata/v1/Products"

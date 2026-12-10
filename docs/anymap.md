@@ -1,0 +1,3 @@
+# anymap module
+
+::: hypercoast.anymap

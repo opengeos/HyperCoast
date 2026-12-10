@@ -8,12 +8,23 @@ import os
 import tempfile
 from typing import Union
 
-import ipyleaflet
-import leafmap
 import numpy as np
 import xarray as xr
 
+try:
+    import ipyleaflet
+    import leafmap
+
+    _HAS_LEAFMAP = True
+    _LeafmapMapBase = leafmap.Map
+except ImportError:
+    ipyleaflet = None  # type: ignore[assignment]
+    leafmap = None  # type: ignore[assignment]
+    _HAS_LEAFMAP = False
+    _LeafmapMapBase = object
+
 from ._emit_water_quality_viz import viz_emit_water_quality
+from .anymap import AnymapMap, default_map_backend, has_anymap
 from .appeears import (
     AppEEARSClient,
     appeears_area_task,
@@ -82,8 +93,10 @@ from .emit import (
 )
 from .enmap import enmap_to_image, extract_enmap, read_enmap
 from .io_backend import (
+    array_to_cog_bytes,
     get_io_backend,
     has_terrio,
+    is_wasm,
     resolve_backend,
     set_io_backend,
 )
@@ -145,7 +158,11 @@ from .tanager import (
     tanager_footprints,
     tanager_to_image,
 )
-from .ui import SpectralWidget
+
+try:
+    from .ui import SpectralWidget
+except ImportError:
+    SpectralWidget = None  # type: ignore[assignment]
 from .workflows import (
     WORKFLOW_PRESETS,
     WorkflowPreset,
@@ -158,6 +175,7 @@ from .workflows import (
 from .wyvern import extract_wyvern, filter_wyvern, read_wyvern, wyvern_to_image
 
 __all__ = [
+    "AnymapMap",
     "AppEEARSClient",
     "Map",
     "SENSOR_REGISTRY",
@@ -168,6 +186,10 @@ __all__ = [
     "WORKFLOW_PRESETS",
     "WorkflowPreset",
     "apply_workflow",
+    "array_to_cog_bytes",
+    "default_map_backend",
+    "has_anymap",
+    "is_wasm",
     "appeears_area_task",
     "appeears_download",
     "appeears_emit_layers",
@@ -297,27 +319,51 @@ __all__ = [
 ]
 
 
-class Map(leafmap.Map):
-    """
-    A class that extends leafmap.Map to provide additional functionality for
-        hypercoast.
+class Map(_LeafmapMapBase):
+    """Interactive map for HyperCoast.
+
+    Uses ``leafmap.Map`` (ipyleaflet) by default on desktop when ``leafmap`` is
+    installed, and automatically switches to :class:`~hypercoast.anymap.AnymapMap`
+    (``anymap-ts`` + ``cog-tiler-wasm``) in WebAssembly/Pyodide environments,
+    when ``leafmap`` is unavailable, or when ``backend="anymap"`` is requested.
 
     Attributes:
-        Any attributes inherited from leafmap.Map.
-
-    Methods:
-        Any methods inherited from leafmap.Map.
+        Any attributes inherited from ``leafmap.Map`` (or ``AnymapMap`` when
+        using the ``anymap`` backend).
     """
 
-    def __init__(self, **kwargs):
-        """
-        Initializes a new instance of the Map class.
+    def __new__(cls, *args, backend=None, **kwargs):
+        """Dispatch to ``AnymapMap`` or ``leafmap.Map`` based on ``backend``."""
+        chosen = (
+            str(backend).strip().lower()
+            if backend is not None
+            else default_map_backend()
+        )
+        if chosen in ("anymap", "wasm", "maplibre"):
+            return AnymapMap(*args, **kwargs)
+        if chosen != "leafmap":
+            raise ValueError(
+                f"Invalid map backend {backend!r}. "
+                "Expected 'leafmap', 'anymap', 'wasm', or 'maplibre'."
+            )
+        if not _HAS_LEAFMAP:
+            raise ImportError(
+                "The 'leafmap' map backend requires leafmap and ipyleaflet. "
+                "Install them or use Map(backend='anymap') with anymap-ts."
+            )
+        return super().__new__(cls)
+
+    def __init__(self, *args, backend=None, **kwargs):
+        """Initializes a new instance of the Map class.
 
         Args:
-            **kwargs: Arbitrary keyword arguments that are passed to the parent
-                class's constructor.
+            *args: Positional arguments forwarded to the parent class.
+            backend (str, optional): Map backend (``'leafmap'`` or ``'anymap'`` /
+                ``'wasm'`` / ``'maplibre'``). Defaults to ``'anymap'`` in WASM
+                or when ``leafmap`` is absent, else ``'leafmap'``.
+            **kwargs: Arbitrary keyword arguments passed to the parent class.
         """
-        super().__init__(**kwargs)
+        super().__init__(*args, **kwargs)
         self._spectral_data = {}
         self._plot_options = None
         self._plot_marker_cluster = ipyleaflet.MarkerCluster(name="Marker Cluster")

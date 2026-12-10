@@ -11,9 +11,11 @@ Allows switching between the pure-Rust ``terrio`` backend (default when
 
 from __future__ import annotations
 
+import contextlib
 import os
+import sys
 from pathlib import Path
-from typing import Any, Literal, Optional, Sequence, Tuple, Union
+from typing import Any, Iterator, Literal, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import xarray as xr
@@ -23,6 +25,24 @@ VALID_BACKENDS: Tuple[str, ...] = ("terrio", "legacy")
 
 _IO_BACKEND: Optional[str] = None
 _TERRIO_XARRAY_REGISTERED = False
+_PREFER_TERRIO_RASTER = False
+
+
+@contextlib.contextmanager
+def prefer_terrio_raster() -> Iterator[None]:
+    """Context manager forcing ``export_to_image(..., output=None)`` to return ``terrio.Raster``."""
+    global _PREFER_TERRIO_RASTER
+    prev = _PREFER_TERRIO_RASTER
+    _PREFER_TERRIO_RASTER = True
+    try:
+        yield
+    finally:
+        _PREFER_TERRIO_RASTER = prev
+
+
+def is_wasm() -> bool:
+    """Return True when running inside a WebAssembly Python runtime (Pyodide/Emscripten)."""
+    return sys.platform == "emscripten" or "pyodide" in sys.modules
 
 
 def has_terrio() -> bool:
@@ -454,6 +474,11 @@ def _prepare_band_first_array(
         crs = get_crs(data)
         detected_transform = get_transform(data)
         x_dim, y_dim = _spatial_dim_names(data)
+        if crs is None and (x_dim, y_dim) in (
+            ("longitude", "latitude"),
+            ("lon", "lat"),
+        ):
+            crs = "EPSG:4326"
         if data.ndim == 2 and x_dim and y_dim:
             arr_da = data.transpose(y_dim, x_dim)
         elif data.ndim == 3 and x_dim and y_dim:
@@ -644,10 +669,15 @@ def export_to_image(
         )
 
     if output is None and active == "terrio":
-        try:
-            import rasterio  # noqa: F401
-            from leafmap import array_to_image
-        except ImportError:
+        use_leafmap = not _PREFER_TERRIO_RASTER and not is_wasm()
+        if use_leafmap:
+            try:
+                import rasterio  # noqa: F401
+                from leafmap import array_to_image
+            except ImportError:
+                use_leafmap = False
+
+        if not use_leafmap:
             import terrio
 
             arr, detected_crs, detected_transform = _prepare_band_first_array(
@@ -734,6 +764,106 @@ def open_multidim_dataset(
     )
 
 
+def array_to_cog_bytes(
+    data: Union[xr.DataArray, np.ndarray, Any],
+    *,
+    crs: Any = None,
+    transform: Any = None,
+    dtype: Any = None,
+    nodata: Optional[float] = None,
+    compress: Optional[str] = "DEFLATE",
+    transpose: bool = False,
+    tile_size: Optional[int] = None,
+) -> bytes:
+    """Serialize a 2-D or 3-D array, DataArray, or ``terrio.Raster`` to in-memory COG bytes.
+
+    Produces a Cloud Optimized GeoTIFF buffer using pure-Rust ``terrio`` with
+    no temporary files, suitable for browser/WASM rendering with
+    ``cog-tiler-wasm`` via ``anymap-ts``.
+
+    Args:
+        data: A 2-D or 3-D ``xarray.DataArray``, ``numpy.ndarray``, or
+            ``terrio.Raster`` instance.
+        crs: Optional CRS override (e.g., ``'EPSG:4326'``).
+        transform: Optional ``affine.Affine`` or 6-element geotransform override.
+        dtype: Optional NumPy output dtype override.
+        nodata: Optional NoData value.
+        compress: TIFF compression (default ``'DEFLATE'``, compatible with
+            ``cog-tiler-wasm``).
+        transpose: Whether a raw 3-D array is already band-first ``(bands, rows, cols)``.
+        tile_size: Optional internal COG tile size in pixels.
+
+    Returns:
+        bytes: Cloud Optimized GeoTIFF file bytes.
+    """
+    import terrio
+
+    if isinstance(data, terrio.Raster):
+        to_bytes_kwargs: dict[str, Any] = {"driver": "COG"}
+        if compress:
+            to_bytes_kwargs["compress"] = str(compress).upper()
+        if tile_size is not None:
+            to_bytes_kwargs["tile_size"] = int(tile_size)
+        return bytes(data.to_bytes("scene.tif", **to_bytes_kwargs))
+
+    if (
+        not isinstance(data, (xr.DataArray, np.ndarray))
+        and hasattr(data, "read")
+        and hasattr(data, "transform")
+        and hasattr(data, "crs")
+    ):
+        arr = np.asarray(data.read())
+        final_crs = format_crs(crs if crs is not None else data.crs)
+        final_transform = transform if transform is not None else data.transform
+        eff_nodata = nodata if nodata is not None else getattr(data, "nodata", None)
+        if dtype is not None:
+            arr = arr.astype(np.dtype(dtype), copy=False)
+        gt = (
+            _affine_to_gdal_gt(final_transform)
+            if final_transform is not None
+            else (0.0, 1.0, 0.0, float(arr.shape[-2]), 0.0, -1.0)
+        )
+        raster = terrio.Raster.from_array(
+            np.ascontiguousarray(arr),
+            transform=gt,
+            crs=final_crs,
+            nodata=eff_nodata,
+        )
+        to_bytes_kwargs = {"driver": "COG"}
+        if compress:
+            to_bytes_kwargs["compress"] = str(compress).upper()
+        if tile_size is not None:
+            to_bytes_kwargs["tile_size"] = int(tile_size)
+        return bytes(raster.to_bytes("scene.tif", **to_bytes_kwargs))
+
+    arr, detected_crs, final_transform = _prepare_band_first_array(
+        data, transpose=transpose, dtype=dtype, transform=transform
+    )
+    final_crs = format_crs(crs) if crs is not None else detected_crs
+    if final_transform is None:
+        gt = (0.0, 1.0, 0.0, float(arr.shape[-2]), 0.0, -1.0)
+    else:
+        gt = _affine_to_gdal_gt(final_transform)
+
+    arr = np.ascontiguousarray(arr)
+    eff_nodata = nodata
+    if eff_nodata is None and np.issubdtype(arr.dtype, np.floating):
+        eff_nodata = float("nan")
+
+    raster = terrio.Raster.from_array(
+        arr,
+        transform=gt,
+        crs=final_crs,
+        nodata=eff_nodata,
+    )
+    to_bytes_kwargs = {"driver": "COG"}
+    if compress:
+        to_bytes_kwargs["compress"] = str(compress).upper()
+    if tile_size is not None:
+        to_bytes_kwargs["tile_size"] = int(tile_size)
+    return bytes(raster.to_bytes("scene.tif", **to_bytes_kwargs))
+
+
 def write_dataset_netcdf_terrio(
     dataset: xr.Dataset,
     output: Union[str, os.PathLike],
@@ -793,6 +923,7 @@ def write_dataset_netcdf_terrio(
 __all__ = [
     "BackendName",
     "VALID_BACKENDS",
+    "array_to_cog_bytes",
     "attach_spatial_metadata",
     "cube_to_xarray",
     "ensure_terrio_xarray",
@@ -802,6 +933,7 @@ __all__ = [
     "get_io_backend",
     "get_transform",
     "has_terrio",
+    "is_wasm",
     "open_multidim_dataset",
     "resolve_backend",
     "set_io_backend",

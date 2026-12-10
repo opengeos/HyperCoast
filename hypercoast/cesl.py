@@ -12,7 +12,10 @@ import warnings
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Sequence
 
-import requests
+try:
+    import requests
+except ImportError:
+    requests = None  # type: ignore[assignment]
 
 if TYPE_CHECKING:
     import geopandas as gpd

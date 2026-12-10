@@ -4,17 +4,23 @@
 
 """This module contains functions to read and process PACE data."""
 
+from __future__ import annotations
+
+import os
+from typing import Any, Callable, List, Optional, Tuple, Union
+
 import numpy as np
+import xarray as xr
 
 try:
     from numpy.typing import ArrayLike
 except ImportError:
     from typing import Any as ArrayLike
-import os
-from typing import Any, Callable, List, Optional, Tuple, Union
 
-import matplotlib.pyplot as plt
-import xarray as xr
+try:
+    import matplotlib.pyplot as plt
+except ImportError:
+    plt = None  # type: ignore[assignment]
 
 from .common import extract_date_from_filename
 from .io_backend import (
