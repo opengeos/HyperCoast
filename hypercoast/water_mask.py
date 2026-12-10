@@ -128,15 +128,27 @@ def _raster_fraction(lon, lat, mask_path, water_value, land_value, samples):
                     continue
                 col = np.where(inside, col, 0).astype(np.intp)
                 row = np.where(inside, row, 0).astype(np.intp)
-                col0, col1 = int(col[inside].min()), int(col[inside].max()) + 1
-                row0, row1 = int(row[inside].min()), int(row[inside].max()) + 1
-                window = Window(col0, row0, col1 - col0, row1 - row0)
-                block = source.read(1, window=window)
-                valid = source.read_masks(1, window=window) > 0
-                ix = np.where(inside, col - col0, 0)
-                iy = np.where(inside, row - row0, 0)
-                data = block[iy, ix]
-                ok = inside & valid[iy, ix]
+                # A block straddling the antimeridian on a global raster has
+                # samples at both ends; read each side separately rather than
+                # one window spanning the whole raster width.
+                groups = [inside]
+                span = int(col[inside].max()) - int(col[inside].min())
+                if span > source.width // 2:
+                    half = col < source.width // 2
+                    groups = [inside & half, inside & ~half]
+                data = np.zeros(col.shape, dtype=source.dtypes[0])
+                ok = np.zeros(col.shape, dtype=bool)
+                for group in groups:
+                    if not group.any():
+                        continue
+                    col0, col1 = int(col[group].min()), int(col[group].max()) + 1
+                    row0, row1 = int(row[group].min()), int(row[group].max()) + 1
+                    window = Window(col0, row0, col1 - col0, row1 - row0)
+                    block = source.read(1, window=window)
+                    valid = source.read_masks(1, window=window) > 0
+                    iy, ix = row[group] - row0, col[group] - col0
+                    data[group] = block[iy, ix]
+                    ok[group] = valid[iy, ix]
                 wet = (ok & (data == water_value)).sum(axis=0)
                 known = (ok & ((data == water_value) | (data == land_value))).sum(
                     axis=0

@@ -104,6 +104,7 @@ def test_rejects_conflicting_1d_coordinates():
 
 def test_antimeridian_branches_and_wrapping(tmp_path):
     """Footprints across the antimeridian sample the raster on the right branch."""
+    pytest.importorskip("rasterio")
     from rasterio.transform import from_origin
 
     fields = ("scan", "pixel")
@@ -143,6 +144,7 @@ def test_antimeridian_branches_and_wrapping(tmp_path):
 
 def test_raster_validity_mask_is_honored(tmp_path):
     """Pixels invalid in the GDAL mask are unknown even when their value is water."""
+    pytest.importorskip("rasterio")
     from rasterio.transform import from_origin
 
     path = tmp_path / "masked.tif"
