@@ -141,6 +141,102 @@ def _can_use_terrio_emit_cube(
     return True
 
 
+def read_emit_l2w(
+    filepath: Union[str, os.PathLike],
+    wavelengths=None,
+    *,
+    method: Optional[str] = None,
+    engine: Optional[str] = None,
+    chunks="auto",
+) -> xr.Dataset:
+    """Read remote-sensing reflectance from an ACOLITE EMIT L2W NetCDF.
+
+    Args:
+        filepath: Path to an ACOLITE EMIT L2W file, not a NASA EMIT L2A file.
+        wavelengths: Optional scalar or sequence of nominal wavelengths in nm.
+            By default, all available Rrs bands are read in ascending order.
+        method: Use exact wavelengths by default. Use "nearest" for previews;
+            the returned wavelength coordinate is the band actually selected.
+        engine: Optional xarray NetCDF engine.
+        chunks: Dask chunk configuration. Defaults to "auto" for lazy reads.
+            Use None for a small file when Dask-backed reads are not wanted.
+
+    Returns:
+        An xarray Dataset with Rrs in sr^-1, a wavelength axis in nm, and
+        native two-dimensional lat/lon. The file is not reprojected or
+        resampled. Use as a context manager or call Dataset.close() when done.
+    """
+    import re
+
+    if method not in (None, "nearest"):
+        raise ValueError("method must be None (exact) or 'nearest'")
+    source = xr.open_dataset(filepath, engine=engine, chunks=chunks)
+    try:
+        bands = {}
+        for name in source.data_vars:
+            match = re.fullmatch(r"Rrs_([0-9]+(?:[.][0-9]+)?)", name)
+            if match:
+                wave = float(match.group(1))
+                if wave in bands:
+                    raise ValueError(f"Duplicate ACOLITE Rrs wavelength: {wave:g} nm")
+                bands[wave] = name
+        lat, lon = source.get("lat"), source.get("lon")
+        if (
+            not bands
+            or lat is None
+            or lon is None
+            or lat.ndim != 2
+            or lat.dims != lon.dims
+        ):
+            raise ValueError(
+                "Expected ACOLITE EMIT L2W with Rrs_* bands and matched 2-D lat/lon."
+            )
+        available = np.array(sorted(bands))
+        selected = available
+        if wavelengths is not None:
+            requested = np.atleast_1d(np.asarray(wavelengths, dtype=float))
+            if (
+                requested.ndim != 1
+                or not requested.size
+                or not np.isfinite(requested).all()
+            ):
+                raise ValueError("Supply one or more finite wavelengths in nm.")
+            if method == "nearest":
+                if np.any((requested < available[0]) | (requested > available[-1])):
+                    raise ValueError(
+                        "Requested wavelengths are outside the available Rrs range."
+                    )
+                selected = np.asarray(
+                    [available[np.abs(available - w).argmin()] for w in requested]
+                )
+            else:
+                missing = requested[~np.isin(requested, available)]
+                if missing.size:
+                    raise ValueError(
+                        f"Requested Rrs wavelengths are not available: {missing} nm."
+                    )
+                selected = requested
+        arrays = [source[bands[wave]] for wave in selected]
+        if any(array.dims != lat.dims for array in arrays):
+            raise ValueError("ACOLITE Rrs bands do not share the lat/lon grid.")
+        wavelength = xr.IndexVariable(
+            "wavelength",
+            selected,
+            attrs={"units": "nm", "long_name": "Nominal wavelength"},
+        )
+        rrs = xr.concat(arrays, dim=wavelength).transpose(*lat.dims, "wavelength")
+        rrs.name = "Rrs"
+        rrs.attrs = {"long_name": "Remote sensing reflectance", "units": "sr^-1"}
+        result = xr.Dataset(
+            {"Rrs": rrs}, coords={"lat": lat, "lon": lon}, attrs=source.attrs
+        )
+        result.set_close(source.close)
+        return result
+    except Exception:
+        source.close()
+        raise
+
+
 def read_emit(
     filepath: Union[str, os.PathLike],
     ortho: Optional[bool] = True,
