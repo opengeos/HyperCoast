@@ -41,6 +41,26 @@ def _band(ds, prefix, target, *, limits=None):
     return min(candidates, key=lambda pair: abs(pair[0] - target))
 
 
+def netcdf4_dataset():
+    """Return ``netCDF4.Dataset``, with a clear error when it is missing.
+
+    Returns:
+        type: The ``netCDF4.Dataset`` class.
+
+    Raises:
+        ImportError: If netCDF4 (part of the ``legacy`` extra) is missing.
+    """
+    try:
+        from netCDF4 import Dataset
+    except ImportError as error:
+        raise ImportError(
+            "Reading an L2W file by path needs netCDF4 "
+            "(pip install 'hypercoast[legacy]'). Or pass the Dataset from "
+            "hypercoast.read_emit_l2w() instead."
+        ) from error
+    return Dataset
+
+
 def rrs_preview_band(ds, wavelength):
     """Find the nearest native Rrs band within the preview wavelength range."""
     if not np.isfinite(wavelength) or not 400 <= wavelength <= 900:
@@ -69,7 +89,7 @@ def rgb_on_l2w(l2w, rgb_source=None):
     outside the source scene. Fails on mismatched geolocation instead of
     silently overlaying an unrelated or misaligned RGB.
     """
-    from netCDF4 import Dataset
+    Dataset = netcdf4_dataset()
 
     with Dataset(l2w) as ds:
         geo = _geo(ds)

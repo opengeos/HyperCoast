@@ -667,6 +667,9 @@ class Map(leafmap.Map):
     ):
         """Display one ACOLITE Rrs band; add "spectral" to inspect native spectra.
 
+        Only pixels with positive, finite Rrs near 559 nm (the water mask
+        also used for clicks) and at the preview wavelength are drawn.
+
         Args:
             source: ACOLITE L2W file path or Dataset from read_emit_l2w().
             wavelengths: One preview wavelength in nm (default 559).

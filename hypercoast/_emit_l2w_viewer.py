@@ -18,7 +18,7 @@ from matplotlib.figure import Figure
 from PIL import Image as PILImage
 from scipy.spatial import cKDTree
 
-from ._emit_l2w_rgb import rgb_on_l2w, rrs_preview_band
+from ._emit_l2w_rgb import netcdf4_dataset, rgb_on_l2w, rrs_preview_band
 
 _EARTH_RADIUS_M = 6_371_008.8
 
@@ -37,7 +37,7 @@ def _xyz(lat, lon):
 class _Scene:
     def __init__(self, path, wavelength=559):
         self.path = path
-        from netCDF4 import Dataset
+        Dataset = netcdf4_dataset()
 
         with Dataset(path) as ds:
             self.lat = _float_array(ds["lat"][:])
@@ -133,7 +133,7 @@ class _Scene:
             pixel = dict(zip(self.dataset.lat.dims, (row, col)))
             rrs = self.dataset.Rrs.isel(pixel).sel(wavelength=self.wavelengths).values
         else:
-            from netCDF4 import Dataset
+            Dataset = netcdf4_dataset()
 
             with Dataset(self.path) as ds:
                 rrs = [
