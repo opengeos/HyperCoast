@@ -254,7 +254,7 @@ class LogScaler:
 
         # Step 3: Remove shift to restore original range
         if self.shift_min:
-            original_values = safe_removed - self.global_min
+            original_values = safe_removed + self.global_min
         else:
             original_values = safe_removed
 

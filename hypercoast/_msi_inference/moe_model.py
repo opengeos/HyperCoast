@@ -332,7 +332,7 @@ class MoE_VAE(LightningModule):
         expert_outputs = []
         for i in range(self.num_experts):
             input_i = expert_inputs[i]
-            if input_i.shape[0] > 1:
+            if input_i.shape[0] > 0 and (not self.training or input_i.shape[0] > 1):
                 expert_outputs.append(self.experts[i](input_i)["pred_y"])
             else:
                 expert_outputs.append(

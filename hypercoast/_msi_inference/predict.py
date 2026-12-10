@@ -3,6 +3,7 @@
 # Inference-only adaptation of bingqing-liu/Coastal-Water-Quality (678598f).
 import io
 import pickle
+import threading
 from collections import OrderedDict
 from pathlib import Path
 
@@ -46,6 +47,9 @@ LABELS = {
     "tss": ("Total suspended solids", "g m⁻³"),
     "acdom": ("CDOM absorption at 440 nm", "m⁻¹"),
 }
+
+
+_SAFE_GLOBALS_LOCK = threading.Lock()
 
 
 class _ScalerUnpickler(pickle.Unpickler):
@@ -105,15 +109,17 @@ def predict(l2w, product, cache_dir=None):
     else:
         with model_file("scalers_Rrs_real.pkl").open("rb") as stream:
             input_scaler = _ScalerUnpickler(stream).load()
-        with torch.serialization.safe_globals(
-            [
-                (RobustMinMaxScaler, "preprocess.RobustMinMaxScaler"),
-                (LogScaler, "preprocess.LogScaler"),
-            ]
-        ):
-            output_scaler = torch.load(
-                model_file("scaler.pt"), map_location="cpu", weights_only=True
-            )
+        scaler_path = model_file("scaler.pt")
+        with _SAFE_GLOBALS_LOCK:
+            with torch.serialization.safe_globals(
+                [
+                    (RobustMinMaxScaler, "preprocess.RobustMinMaxScaler"),
+                    (LogScaler, "preprocess.LogScaler"),
+                ]
+            ):
+                output_scaler = torch.load(
+                    scaler_path, map_location="cpu", weights_only=True
+                )
         test, rrs, mask, latitude, longitude = preprocess_emit_data_Robust(
             nc_path=str(l2w),
             scaler_Rrs=input_scaler,

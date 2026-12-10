@@ -7,9 +7,12 @@ import hashlib
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from urllib.error import URLError
 from urllib.request import urlopen
 
 MODEL_VERSION = "msi-model-v1"
+_MAX_ARTIFACT_BYTES = 2_000_000
+_CHUNK_SIZE = 65_536
 _SOURCE = "https://raw.githubusercontent.com/bingqing-liu/S2-Water-Quality/76baa0251594d284fad2160548949524573ee10e/model/"
 _HASHES = {
     "aCDOM440/best_model_minloss.pth": "2d04ac06fd9c5bc182954deb705c6f1b30065cb32457095e23f20fdea00bfe24",
@@ -29,22 +32,42 @@ def get_asset(name, cache_dir=None):
         cache_dir = os.environ.get(
             "HYPERCOAST_CACHE_DIR", Path.home() / ".cache" / "hypercoast"
         )
-    destination = Path(cache_dir) / MODEL_VERSION / name
+    cache_root = Path(cache_dir)
+    destination = cache_root / MODEL_VERSION / name
     if (
         destination.is_file()
         and hashlib.sha256(destination.read_bytes()).hexdigest() == expected
     ):
         return destination
-    with urlopen(_SOURCE + name, timeout=60) as response:
-        data = response.read(2_000_001)
-    if len(data) > 2_000_000 or hashlib.sha256(data).hexdigest() != expected:
+    chunks = []
+    total = 0
+    try:
+        with urlopen(_SOURCE + name, timeout=60) as response:
+            while True:
+                chunk = response.read(_CHUNK_SIZE)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > _MAX_ARTIFACT_BYTES:
+                    raise RuntimeError(
+                        f"MSI model artifact exceeds {_MAX_ARTIFACT_BYTES} bytes: {name}"
+                    )
+                chunks.append(chunk)
+    except (URLError, OSError) as exc:
+        raise RuntimeError(
+            f"Could not download MSI model artifact {name!r} into {cache_root}: {exc}"
+        ) from exc
+    data = b"".join(chunks)
+    if hashlib.sha256(data).hexdigest() != expected:
         raise RuntimeError(f"MSI model artifact checksum mismatch: {name}")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=destination.parent, delete=False) as stream:
-        temporary = Path(stream.name)
-        stream.write(data)
+    temporary = None
     try:
+        with NamedTemporaryFile(dir=destination.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(data)
         os.replace(temporary, destination)
     finally:
-        temporary.unlink(missing_ok=True)
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
     return destination

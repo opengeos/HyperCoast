@@ -32,28 +32,33 @@ def preprocess_emit_data_Robust(
         closest_wave = min(available_waves, key=lambda w: abs(w - target))
         return f"Rrs_{closest_wave}"
 
-    dataset = Dataset(nc_path)
+    with Dataset(nc_path) as dataset:
+        latitude = dataset.variables["lat"][:]
+        longitude = dataset.variables["lon"][:]
+        all_vars = list(dataset.variables.keys())
 
-    latitude = dataset.variables["lat"][:]
-    longitude = dataset.variables["lon"][:]
+        # ============================
+        # band selection
+        # ============================
+        bands_to_extract = []
+        for w in full_band_wavelengths:
+            band_name = f"Rrs_{int(w)}"
+            if band_name in all_vars:
+                bands_to_extract.append(band_name)
+            else:
+                closest = find_closest_band(int(w), all_vars)
+                print(f"⚠️ {band_name} does not exist, using {closest}")
+                bands_to_extract.append(closest)
 
-    all_vars = dataset.variables.keys()
-
-    # ============================
-    # band selection
-    # ============================
-    bands_to_extract = []
-    for w in full_band_wavelengths:
-        band_name = f"Rrs_{int(w)}"
-        if band_name in all_vars:
-            bands_to_extract.append(band_name)
-        else:
-            closest = find_closest_band(int(w), all_vars)
-            print(f"⚠️ {band_name} does not exist, using {closest}")
-            bands_to_extract.append(closest)
-
-    filtered_Rrs = np.array([dataset.variables[band][:] for band in bands_to_extract])
-    filtered_Rrs = np.moveaxis(filtered_Rrs, 0, -1)
+        filtered_Rrs = np.stack(
+            [
+                np.ma.filled(
+                    np.ma.asarray(dataset.variables[band][:], dtype=np.float32), np.nan
+                )
+                for band in bands_to_extract
+            ],
+            axis=-1,
+        )
 
     # ============================
     # 🔥 mask（核心改动）
@@ -167,149 +172,139 @@ def preprocess_emit_data_minmax(
 
     full_band_wavelengths = [int(w) for w in full_band_wavelengths]
 
-    try:
-        with Dataset(nc_path) as dataset:
+    with Dataset(nc_path) as dataset:
 
-            latitude = dataset.variables["lat"][:]
-            longitude = dataset.variables["lon"][:]
+        latitude = dataset.variables["lat"][:]
+        longitude = dataset.variables["lon"][:]
 
-            all_vars = set(dataset.variables.keys())
+        all_vars = set(dataset.variables.keys())
 
-            available_wavelengths = [
-                float(v.split("_")[1]) for v in all_vars if v.startswith("Rrs_")
-            ]
+        available_wavelengths = [
+            float(v.split("_")[1]) for v in all_vars if v.startswith("Rrs_")
+        ]
 
-            def find_closest_band(target_nm):
-                nearest = min(available_wavelengths, key=lambda w: abs(w - target_nm))
-                return f"Rrs_{int(nearest)}"
+        def find_closest_band(target_nm):
+            nearest = min(available_wavelengths, key=lambda w: abs(w - target_nm))
+            return f"Rrs_{int(nearest)}"
 
-            # ============================
-            # band selection
-            # ============================
-            bands_to_extract = []
-            for w in full_band_wavelengths:
-                band_name = f"Rrs_{w}"
-                if band_name in all_vars:
-                    bands_to_extract.append(band_name)
-                else:
-                    closest = find_closest_band(w)
-                    print(f"⚠️ {band_name} not found, using {closest}")
-                    bands_to_extract.append(closest)
-
-            seen = set()
-            bands_to_extract = [
-                b for b in bands_to_extract if not (b in seen or seen.add(b))
-            ]
-
-            if len(bands_to_extract) == 0:
-                raise ValueError("❌ No usable bands")
-
-            # ============================
-            # stack
-            # ============================
-            Rrs_stack = []
-            for band in bands_to_extract:
-                Rrs_stack.append(dataset.variables[band][:])
-
-            Rrs = np.array(Rrs_stack)
-            Rrs = np.moveaxis(Rrs, 0, -1)
-            filtered_Rrs = Rrs
-
-            # ============================
-            # find 440 & 560
-            # ============================
-            have_waves = [int(b.split("_")[1]) for b in bands_to_extract]
-
-            def nearest_idx(target_nm):
-                nearest_w = min(have_waves, key=lambda w: abs(w - target_nm))
-                return bands_to_extract.index(f"Rrs_{nearest_w}")
-
-            idx_440 = (
-                bands_to_extract.index("Rrs_440")
-                if "Rrs_440" in bands_to_extract
-                else nearest_idx(440)
-            )
-            idx_560 = (
-                bands_to_extract.index("Rrs_560")
-                if "Rrs_560" in bands_to_extract
-                else nearest_idx(560)
-            )
-
-            print(
-                f"✅ Mask bands: {bands_to_extract[idx_440]} & {bands_to_extract[idx_560]}"
-            )
-
-            # ============================
-            # 🔥 mask（核心）
-            # ============================
-            mask_nanfree = np.all(~np.isnan(filtered_Rrs), axis=2)
-
-            if use_spectral_mask:
-                mask_condition = (
-                    filtered_Rrs[:, :, idx_560] >= filtered_Rrs[:, :, idx_440]
-                )
-                mask = mask_nanfree & mask_condition
-                print("✅ Spectral mask ENABLED")
+        # ============================
+        # band selection
+        # ============================
+        bands_to_extract = []
+        for w in full_band_wavelengths:
+            band_name = f"Rrs_{w}"
+            if band_name in all_vars:
+                bands_to_extract.append(band_name)
             else:
-                mask = mask_nanfree
-                print("⚠️ Spectral mask DISABLED")
+                closest = find_closest_band(w)
+                print(f"⚠️ {band_name} not found, using {closest}")
+                bands_to_extract.append(closest)
 
-            print(f"Remaining pixels: {int(np.sum(mask))}")
-
-            if not np.any(mask):
-                raise ValueError("❌ No valid pixels")
-
-            valid_test_data = filtered_Rrs[mask]
+        if len(bands_to_extract) == 0:
+            raise ValueError("❌ No usable bands")
 
         # ============================
-        # smoothing
+        # stack (preserving NetCDF masks as NaN)
         # ============================
-        if diff_before_norm or diff_after_norm:
-            from scipy.ndimage import gaussian_filter1d
-
-            Rrs_smoothed = np.array(
-                [gaussian_filter1d(spectrum, sigma=1) for spectrum in valid_test_data]
+        Rrs_stack = [
+            np.ma.filled(
+                np.ma.asarray(dataset.variables[band][:], dtype=np.float32), np.nan
             )
-        else:
-            Rrs_smoothed = valid_test_data
+            for band in bands_to_extract
+        ]
+
+        Rrs = np.stack(Rrs_stack, axis=-1)
+        filtered_Rrs = Rrs
 
         # ============================
-        # diff before
+        # find 440 & 560
         # ============================
-        if diff_before_norm:
-            Rrs_preprocessed = np.diff(Rrs_smoothed, axis=1)
-        else:
-            Rrs_preprocessed = Rrs_smoothed
+        have_waves = [int(b.split("_")[1]) for b in bands_to_extract]
 
-        # ============================
-        # normalize
-        # ============================
-        scalers = [MinMaxScaler((1, 10)) for _ in range(Rrs_preprocessed.shape[0])]
+        def nearest_idx(target_nm):
+            nearest_w = min(have_waves, key=lambda w: abs(w - target_nm))
+            return bands_to_extract.index(f"Rrs_{nearest_w}")
 
-        Rrs_normalized = np.array(
-            [
-                scalers[i].fit_transform(row.reshape(-1, 1)).flatten()
-                for i, row in enumerate(Rrs_preprocessed)
-            ]
+        idx_440 = (
+            bands_to_extract.index("Rrs_440")
+            if "Rrs_440" in bands_to_extract
+            else nearest_idx(440)
+        )
+        idx_560 = (
+            bands_to_extract.index("Rrs_560")
+            if "Rrs_560" in bands_to_extract
+            else nearest_idx(560)
+        )
+
+        print(
+            f"✅ Mask bands: {bands_to_extract[idx_440]} & {bands_to_extract[idx_560]}"
         )
 
         # ============================
-        # diff after
+        # 🔥 mask（核心）
         # ============================
-        if diff_after_norm:
-            Rrs_normalized = np.diff(Rrs_normalized, axis=1)
+        mask_nanfree = np.all(~np.isnan(filtered_Rrs), axis=2)
 
-        # ============================
-        # dataloader
-        # ============================
-        test_tensor = TensorDataset(torch.tensor(Rrs_normalized).float())
-        test_loader = DataLoader(test_tensor, batch_size=1024, shuffle=False)
+        if use_spectral_mask:
+            mask_condition = filtered_Rrs[:, :, idx_560] >= filtered_Rrs[:, :, idx_440]
+            mask = mask_nanfree & mask_condition
+            print("✅ Spectral mask ENABLED")
+        else:
+            mask = mask_nanfree
+            print("⚠️ Spectral mask DISABLED")
 
-        return test_loader, Rrs, mask, latitude, longitude
+        print(f"Remaining pixels: {int(np.sum(mask))}")
 
-    except Exception as e:
-        print(f"❌ ERROR: {e}")
-        return None
+        if not np.any(mask):
+            raise ValueError("❌ No valid pixels")
+
+        valid_test_data = filtered_Rrs[mask]
+
+    # ============================
+    # smoothing
+    # ============================
+    if diff_before_norm or diff_after_norm:
+        from scipy.ndimage import gaussian_filter1d
+
+        Rrs_smoothed = np.array(
+            [gaussian_filter1d(spectrum, sigma=1) for spectrum in valid_test_data]
+        )
+    else:
+        Rrs_smoothed = valid_test_data
+
+    # ============================
+    # diff before
+    # ============================
+    if diff_before_norm:
+        Rrs_preprocessed = np.diff(Rrs_smoothed, axis=1)
+    else:
+        Rrs_preprocessed = Rrs_smoothed
+
+    # ============================
+    # normalize
+    # ============================
+    scalers = [MinMaxScaler((1, 10)) for _ in range(Rrs_preprocessed.shape[0])]
+
+    Rrs_normalized = np.array(
+        [
+            scalers[i].fit_transform(row.reshape(-1, 1)).flatten()
+            for i, row in enumerate(Rrs_preprocessed)
+        ]
+    )
+
+    # ============================
+    # diff after
+    # ============================
+    if diff_after_norm:
+        Rrs_normalized = np.diff(Rrs_normalized, axis=1)
+
+    # ============================
+    # dataloader
+    # ============================
+    test_tensor = TensorDataset(torch.tensor(Rrs_normalized).float())
+    test_loader = DataLoader(test_tensor, batch_size=1024, shuffle=False)
+
+    return test_loader, Rrs, mask, latitude, longitude
 
 
 def infer_minmax(model, test_loader, Rrs, mask, log_offset):
