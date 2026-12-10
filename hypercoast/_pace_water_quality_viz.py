@@ -117,8 +117,10 @@ def _display_grid(lon, lat, values, query, lon_scale, bounds):
         points = np.column_stack((lon[valid] * lon_scale, lat[valid]))
         distances, indices = cKDTree(points).query(query)
         inside = distances <= radius
-        # Include geolocated NaN source pixels in the index to preserve holes.
-        output[inside] = values[valid][indices[inside]]
+        # Geolocated pixels whose values are NaN stay in the tree, so a query
+        # whose nearest pixel is NaN stays NaN and masks remain visible.
+        flat = values.reshape(-1, *values.shape[2:])
+        output[inside] = flat[np.flatnonzero(valid)[indices[inside]]]
     return output
 
 
@@ -147,8 +149,9 @@ def viz_pace_water_quality(
             drawn as a true-color background.
         bounds: Optional ``(west, east, south, north)`` in degrees. Defaults to
             the extent of the predictions. Use a regional window that does not
-            cross the antimeridian. Longitudes in 0..360 are normalized to
-            -180..180.
+            cross the antimeridian, with each value in -180..180 (or 0..360,
+            which is wrapped to -180..180). Data longitudes in 0..360 are
+            normalized to -180..180.
         figsize: Matplotlib figure size.
         cmap: Retrieval colormap. Missing retrievals are always transparent.
         vmin: Lower color limits for (Chl-a, TSS, aCDOM).
