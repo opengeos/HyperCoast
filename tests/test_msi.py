@@ -156,3 +156,9 @@ def test_concurrent_download_of_same_scene_returns_existing(monkeypatch, tmp_pat
     assert directory == tmp_path / f"{SCENE}.SAFE"
     assert (directory / "manifest.safe").is_file()
     assert not [p for p in tmp_path.iterdir() if p.name.startswith(".msi-")]
+
+
+def test_redirect_without_location_is_rejected(monkeypatch, tmp_path):
+    monkeypatch.setattr(msi.requests, "get", Mock(return_value=_response(302, {})))
+    with pytest.raises(ValueError, match="no Location header"):
+        msi._download_archive(msi._DOWNLOAD, "test-token", tmp_path / "a.zip")

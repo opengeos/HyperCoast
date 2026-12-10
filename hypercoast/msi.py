@@ -114,7 +114,10 @@ def _download_archive(url: str, token: str, archive: Path) -> None:
             allow_redirects=False,
         ) as response:
             if response.is_redirect:
-                url = urljoin(url, response.headers["Location"])
+                location = response.headers.get("Location")
+                if not location:
+                    raise ValueError("Copernicus redirect has no Location header.")
+                url = urljoin(url, location)
                 continue
             response.raise_for_status()
             if response.status_code != 200:
