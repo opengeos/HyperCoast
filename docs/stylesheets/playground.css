@@ -297,6 +297,10 @@
   gap: 0.45rem;
 }
 
+.hcp-control-group[hidden] {
+  display: none;
+}
+
 .hcp-presets {
   display: flex;
   flex-wrap: wrap;

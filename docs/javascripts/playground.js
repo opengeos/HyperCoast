@@ -65,6 +65,7 @@
   let maplibregl = null;
   let generation = 0;
   let renderGeneration = 0;
+  let spectraEpoch = 0;
   let revision = 0;
   let currentMode = "rgb";
   let currentBounds = null;
@@ -200,6 +201,25 @@
 
   function attachMapRaster(bounds, shouldFit = true) {
     if (!map) return;
+    if (typeof map.isStyleLoaded === "function" && !map.isStyleLoaded()) {
+      const attachGen = generation;
+      const attachRenderGen = renderGeneration;
+      if (pendingStyleHandler) {
+        map.off("style.load", pendingStyleHandler);
+      }
+      pendingStyleHandler = () => {
+        pendingStyleHandler = null;
+        if (
+          attachGen === generation &&
+          attachRenderGen === renderGeneration &&
+          protocolState.cogSource
+        ) {
+          attachMapRaster(bounds, shouldFit);
+        }
+      };
+      map.once("style.load", pendingStyleHandler);
+      return;
+    }
     removeMapRaster();
     revision += 1;
     const validBounds =
@@ -800,6 +820,7 @@
   async function samplePointAt(lng, lat, customLabel) {
     if (!currentScene) return;
     const gen = generation;
+    const epoch = spectraEpoch;
     let xValues = null;
     let yValues = null;
     let xUnit = "Wavelength (nm)";
@@ -830,7 +851,7 @@
         }
       } else if (currentScene.kind === "direct-cog") {
         const res = await currentScene.cogSource.point(lng, lat);
-        if (gen !== generation || !currentScene) return;
+        if (gen !== generation || epoch !== spectraEpoch || !currentScene) return;
         if (!res || res.outside) {
           setStatus(`Clicked (${lat.toFixed(4)}, ${lng.toFixed(4)}) is outside raster bounds.`, false);
           return;
@@ -840,13 +861,21 @@
         xUnit = "Band Index";
       }
     } catch (e) {
-      if (gen === generation) {
+      if (gen === generation && epoch === spectraEpoch) {
         setStatus(`Could not extract spectrum at (${lat.toFixed(4)}, ${lng.toFixed(4)}): ${errMsg(e)}`, true);
       }
       return;
     }
 
-    if (gen !== generation || !currentScene || !yValues || yValues.length === 0) return;
+    if (
+      gen !== generation ||
+      epoch !== spectraEpoch ||
+      !currentScene ||
+      !yValues ||
+      yValues.length === 0
+    ) {
+      return;
+    }
 
     const color = PALETTE[spectra.length % PALETTE.length];
     const label = customLabel
@@ -869,6 +898,7 @@
   }
 
   function clearSpectra() {
+    spectraEpoch += 1;
     for (const m of markers) m.remove();
     markers = [];
     spectra = [];
@@ -942,13 +972,21 @@
         }
       }
     }
-    if (!Number.isFinite(xMin) || xMax <= xMin) {
+    if (!Number.isFinite(xMin) || !Number.isFinite(xMax)) {
       xMin = 0;
-      xMax = Math.max(1, xMin + 1);
+      xMax = 1;
+    } else if (xMax <= xMin) {
+      const span = Math.abs(xMin) * 0.1 || 1;
+      xMin -= span;
+      xMax += span;
     }
-    if (!Number.isFinite(yMin) || yMax <= yMin) {
+    if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) {
       yMin = 0;
-      yMax = Math.max(1, yMin + 1);
+      yMax = 1;
+    } else if (yMax <= yMin) {
+      const span = Math.abs(yMin) * 0.1 || 1;
+      yMin -= span;
+      yMax += span;
     }
     const yPad = (yMax - yMin) * 0.08;
     yMin -= yPad;
