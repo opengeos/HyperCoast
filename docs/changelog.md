@@ -1,6 +1,24 @@
 # Changelog
 
-## v0.28.1 - Current
+## v0.29.0 - Current
+
+**What's Changed**
+
+-   Add a PACE OCI Level-2 surface reflectance downloader in [#305](https://github.com/opengeos/HyperCoast/pull/305).
+-   Add PACE-OCI water-quality prediction functions in [#306](https://github.com/opengeos/HyperCoast/pull/306).
+-   Add Sentinel-2 MSI download by scene name in [#307](https://github.com/opengeos/HyperCoast/pull/307).
+-   Run EMIT water-quality inference natively with versioned, checksum-verified models via the `hypercoast[ml]` extra in [#308](https://github.com/opengeos/HyperCoast/pull/308).
+-   Add an optional EMIT L2W workflow to `run_acolite` in [#309](https://github.com/opengeos/HyperCoast/pull/309).
+-   Add an ACOLITE EMIT L2W Rrs reader (`read_emit_l2w`) that supports both I/O backends in [#311](https://github.com/opengeos/HyperCoast/pull/311).
+-   Support ACOLITE EMIT L2W in HyperCoast spectral maps in [#312](https://github.com/opengeos/HyperCoast/pull/312).
+-   Plot PACE water-quality retrievals over a same-overpass SFREFL true-color image in [#314](https://github.com/opengeos/HyperCoast/pull/314).
+-   Add optional native-grid land and water masking in [#315](https://github.com/opengeos/HyperCoast/pull/315).
+-   Fix the QGIS Spectral Plot reporting matplotlib missing when QGIS preloads matplotlib in [#313](https://github.com/opengeos/HyperCoast/pull/313).
+-   Add AGENTS.md and test on Python 3.11 to 3.14, defaulting to 3.13, in [#310](https://github.com/opengeos/HyperCoast/pull/310).
+
+**Full Changelog**: [v0.28.1...v0.29.0](https://github.com/opengeos/HyperCoast/compare/v0.28.1...v0.29.0)
+
+## v0.28.1 - Dec 07, 2026
 
 **What's Changed**
 
