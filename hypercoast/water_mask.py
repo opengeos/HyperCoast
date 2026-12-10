@@ -203,9 +203,12 @@ def apply_water_mask(
     if isinstance(variables, str):
         variables = (variables,)
     variables = tuple(variables)
-    if not variables or "water_fraction" in retrievals:
+    if not variables:
+        raise ValueError("Select at least one retrieval variable to mask.")
+    if "water_fraction" in retrievals:
         raise ValueError(
-            "Select retrieval variables and reserve the water_fraction name."
+            "retrievals already has a water_fraction layer; it may already be "
+            "masked. Drop it first to apply a new mask."
         )
     template = retrievals[variables[0]]
     if template.ndim != 2 or any(
