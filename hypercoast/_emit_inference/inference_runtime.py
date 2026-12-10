@@ -267,5 +267,4 @@ def save_products_to_nc(maps, output_nc):
         encoding[name]["_FillValue"] = np.nan
     ds_out.to_netcdf(output_nc, encoding=encoding)
     ds_out.close()
-    print("Saved NetCDF:", output_nc)
     return output_nc
