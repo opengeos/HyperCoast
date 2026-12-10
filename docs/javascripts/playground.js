@@ -64,6 +64,7 @@
   let map = null;
   let maplibregl = null;
   let generation = 0;
+  let renderGeneration = 0;
   let revision = 0;
   let currentMode = "rgb";
   let currentBounds = null;
@@ -71,6 +72,8 @@
   let currentScene = null;
   let markers = [];
   let spectra = [];
+  let pendingStyleHandler = null;
+  let resizeAttached = false;
 
   const $ = (id) => document.getElementById(id);
 
@@ -167,7 +170,7 @@
     if (map.getSource(SOURCE_ID)) map.removeSource(SOURCE_ID);
   }
 
-  function attachMapRaster(bounds) {
+  function attachMapRaster(bounds, shouldFit = true) {
     if (!map) return;
     removeMapRaster();
     revision += 1;
@@ -190,7 +193,7 @@
       source: SOURCE_ID,
       paint: { "raster-opacity": Number.isFinite(opacity) ? opacity : 0.9 },
     });
-    if (validBounds) {
+    if (shouldFit && validBounds) {
       map.fitBounds(
         [
           [bounds[0], bounds[1]],
@@ -320,8 +323,9 @@
   async function renderCurrentScene(autoStretch, fitBounds) {
     if (!currentScene) return;
     const gen = generation;
+    const rGen = ++renderGeneration;
     const cogTiler = await loadCogTiler();
-    if (gen !== generation) return;
+    if (gen !== generation || rGen !== renderGeneration) return;
 
     if (currentScene.kind === "direct-cog") {
       const style = readStyleOptions();
@@ -375,7 +379,7 @@
 
     setStatus("Encoding selected bands to in-memory COG...", false);
     const t = await loadTerrio();
-    if (gen !== generation) return;
+    if (gen !== generation || rGen !== renderGeneration) return;
 
     let cogBytes;
     let samplePixels;
@@ -440,7 +444,7 @@
     $("hcp-download-tif").disabled = false;
 
     const cogSrc = await cogTiler.openCog(cogBytes);
-    if (gen !== generation) return;
+    if (gen !== generation || rGen !== renderGeneration) return;
     protocolState.cogSource = cogSrc;
     const style = readStyleOptions();
     protocolState.render = {
@@ -976,27 +980,38 @@
       rows.push(vals.join(","));
     }
     const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = "hypercoast_spectra.csv";
     a.click();
-    URL.revokeObjectURL(a.href);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function downloadCurrentGeoTiff() {
     if (!currentCogBytes) return;
     const blob = new Blob([currentCogBytes], { type: "image/tiff" });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     const stem = (currentScene && currentScene.name ? currentScene.name : "hypercoast").replace(/\.[^.]+$/, "");
     a.download = `${stem}_composite.tif`;
     a.click();
-    URL.revokeObjectURL(a.href);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function teardown() {
     generation += 1;
+    renderGeneration += 1;
     releaseScene();
+    if (resizeAttached) {
+      window.removeEventListener("resize", drawChart);
+      resizeAttached = false;
+    }
+    if (map && pendingStyleHandler) {
+      map.off("style.load", pendingStyleHandler);
+      pendingStyleHandler = null;
+    }
     if (map) {
       map.remove();
       map = null;
@@ -1011,9 +1026,11 @@
     }
     if (root.dataset.ready) return;
     root.dataset.ready = "1";
+    const initGen = ++generation;
 
     try {
       maplibregl = await loadMapLibre();
+      if (initGen !== generation) return;
       registerProtocol(maplibregl);
 
       map = new maplibregl.Map({
@@ -1030,6 +1047,7 @@
       });
 
       map.on("load", () => {
+        if (initGen !== generation || !map) return;
         void loadSyntheticCoastalSample();
       });
     } catch (e) {
@@ -1069,12 +1087,17 @@
     $("hcp-basemap").addEventListener("change", () => {
       if (!map) return;
       const key = $("hcp-basemap").value;
-      map.setStyle(BASEMAPS[key] || BASEMAPS.dark);
-      map.once("style.load", () => {
-        if (protocolState.cogSource && currentBounds) {
-          attachMapRaster(currentBounds);
+      if (pendingStyleHandler) {
+        map.off("style.load", pendingStyleHandler);
+      }
+      pendingStyleHandler = () => {
+        pendingStyleHandler = null;
+        if (protocolState.cogSource) {
+          attachMapRaster(currentBounds, false);
         }
-      });
+      };
+      map.once("style.load", pendingStyleHandler);
+      map.setStyle(BASEMAPS[key] || BASEMAPS.dark);
     });
 
     $("hcp-fit").addEventListener("click", () => {
@@ -1152,7 +1175,10 @@
     $("hcp-export-csv").addEventListener("click", exportSpectraCsv);
     $("hcp-download-tif").addEventListener("click", downloadCurrentGeoTiff);
 
-    window.addEventListener("resize", drawChart);
+    if (!resizeAttached) {
+      window.addEventListener("resize", drawChart);
+      resizeAttached = true;
+    }
     drawChart();
   }
 

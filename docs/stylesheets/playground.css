@@ -378,18 +378,6 @@
   display: block;
 }
 
-.hcp-chart-tooltip {
-  position: absolute;
-  pointer-events: none;
-  padding: 0.3rem 0.55rem;
-  border-radius: 6px;
-  background: rgba(15, 23, 42, 0.92);
-  color: #f8fafc;
-  font-size: 0.74rem;
-  white-space: nowrap;
-  z-index: 5;
-}
-
 .hcp-legend {
   display: flex;
   flex-wrap: wrap;

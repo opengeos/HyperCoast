@@ -146,7 +146,6 @@ Explore, visualize, and extract spectral signatures from hyperspectral and multi
     </div>
     <div class="hcp-chart-wrap">
       <canvas id="hcp-chart" width="900" height="280"></canvas>
-      <div id="hcp-chart-tooltip" class="hcp-chart-tooltip" hidden></div>
     </div>
     <div id="hcp-legend" class="hcp-legend"></div>
   </div>
