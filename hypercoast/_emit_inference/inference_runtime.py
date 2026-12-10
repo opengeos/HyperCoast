@@ -223,7 +223,8 @@ def save_products_to_nc(maps, output_nc):
     output preserves the native scene geometry.
 
     Args:
-        maps (dict): Output of :func:`infer_scene_maps`.
+        maps (dict): ``latitude`` and ``longitude`` arrays plus the predicted
+            ``chla``, ``tss`` and/or ``acdom440`` maps.
         output_nc (str): Output NetCDF path.
 
     Returns:
