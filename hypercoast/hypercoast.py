@@ -75,6 +75,7 @@ from .emit import (
     emit_to_netcdf,
     plot_emit,
     read_emit,
+    show_emit_l2w_spectrum,
     viz_emit,
 )
 from .enmap import enmap_to_image, extract_enmap, read_enmap
@@ -241,6 +242,7 @@ __all__ = [
     "read_aviris",
     "read_desis",
     "read_emit",
+    "show_emit_l2w_spectrum",
     "read_enmap",
     "read_neon",
     "read_pace",
