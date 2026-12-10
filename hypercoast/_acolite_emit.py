@@ -104,19 +104,26 @@ def run_emit_l2w(acolite_location, settings_file, input_file, out_dir, verbose):
         windows = Path(env.get("SYSTEMROOT", r"C:\Windows"))
         env["PATH"] = os.pathsep.join((str(windows / "System32"), str(windows)))
     command = [str(executable), "--cli", "--settings", str(settings)]
-    if verbose:
-        result = subprocess.run(command, cwd=executable.parent, env=env, check=False)
-    else:
-        log = out / "acolite.log"
-        with open(log, "w", encoding="utf-8") as handle:
+    try:
+        if verbose:
             result = subprocess.run(
-                command,
-                cwd=executable.parent,
-                env=env,
-                stdout=handle,
-                stderr=subprocess.STDOUT,
-                check=False,
+                command, cwd=executable.parent, env=env, check=False
             )
+        else:
+            with open(out / "acolite.log", "w", encoding="utf-8") as handle:
+                result = subprocess.run(
+                    command,
+                    cwd=executable.parent,
+                    env=env,
+                    stdout=handle,
+                    stderr=subprocess.STDOUT,
+                    check=False,
+                )
+    except OSError as error:
+        raise RuntimeError(
+            f"Could not launch ACOLITE at {executable}: {error}. "
+            f"Remove {out} before retrying."
+        ) from error
     if result.returncode != 0:
         detail = "" if verbose else f" See {out / 'acolite.log'} for its output."
         raise RuntimeError(
@@ -126,6 +133,7 @@ def run_emit_l2w(acolite_location, settings_file, input_file, out_dir, verbose):
     products = sorted(out.glob("*_L2W.nc"))
     if len(products) != 1:
         raise RuntimeError(
-            f"Expected exactly one ACOLITE L2W in {out}, found {len(products)}."
+            f"Expected exactly one ACOLITE L2W in {out}, found {len(products)}. "
+            f"Remove {out} before retrying."
         )
     return str(products[0])

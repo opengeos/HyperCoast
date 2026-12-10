@@ -65,6 +65,22 @@ def test_quiet_failure_writes_log_and_env_is_scrubbed(tmp_path, monkeypatch):
     assert "ACOLITE traceback" in (out / "acolite.log").read_text()
 
 
+def test_launch_error_is_reported(tmp_path, monkeypatch):
+    rad = _input(tmp_path)
+    (tmp_path / "EMIT_L1B_OBS_test.nc").touch()
+    binary = tmp_path / "acolite"
+    binary.touch()
+
+    def run(command, **kwargs):
+        raise PermissionError("not executable")
+
+    monkeypatch.setattr(_acolite_emit.subprocess, "run", run)
+    with pytest.raises(RuntimeError, match="Remove .* before retrying"):
+        hypercoast.run_acolite(
+            binary, input_file=rad, out_dir=tmp_path / "out", emit_l2w=True
+        )
+
+
 def test_missing_obs_fails_before_processing(tmp_path):
     with pytest.raises(FileNotFoundError, match="Matching observation"):
         hypercoast.run_acolite(
