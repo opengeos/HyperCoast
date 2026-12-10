@@ -14,7 +14,7 @@ jobs:
         runs-on: windows-latest
         strategy:
             matrix:
-                python-version: ["3.12"]
+                python-version: ["3.13"]
 
         steps:
             - uses: actions/checkout@v7
@@ -22,7 +22,7 @@ jobs:
             - name: Install uv
               uses: astral-sh/setup-uv@v7
               with:
-                  version: "0.4.16"
+                  version: "latest"
                   enable-cache: true
 
             - name: Set up Python ${{ matrix.python-version }}
