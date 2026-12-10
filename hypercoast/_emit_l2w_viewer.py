@@ -55,6 +55,9 @@ class _Scene:
                 self.green if preview == green else _float_array(ds[preview][:])
             )
 
+        self._index_pixels()
+
+    def _index_pixels(self):
         if (
             self.lat.ndim != 2
             or self.lat.shape != self.lon.shape
@@ -72,16 +75,42 @@ class _Scene:
         self.flat = np.flatnonzero(self.geo)
         self.tree = cKDTree(_xyz(self.lat[self.geo], self.lon[self.geo]))
 
+    @classmethod
+    def from_dataset(cls, dataset, wavelength=559):
+        """Use the Rrs cube and 2-D geolocation from read_emit_l2w."""
+        scene = cls.__new__(cls)
+        scene.dataset = dataset
+        scene.path = dataset.encoding.get("source")
+        scene.lat = dataset.lat.values
+        scene.lon = dataset.lon.values
+        data = dataset.Rrs.sel(wavelength=slice(400, 900))
+        if not data.sizes["wavelength"]:
+            raise ValueError("No native Rrs bands between 400 and 900 nm.")
+        scene.wavelengths = data.wavelength.values
+        green = data.sel(wavelength=559, method="nearest")
+        preview = data.sel(wavelength=wavelength, method="nearest")
+        scene.preview_nm = float(preview.wavelength)
+        scene.green = green.values
+        scene.preview = preview.values
+        scene._index_pixels()
+        return scene
+
     def pick(self, lat, lon, max_distance_m):
         distance, index = self.tree.query(_xyz([lat], [lon])[0])
         row, col = np.unravel_index(self.flat[index], self.lat.shape)
         if distance * _EARTH_RADIUS_M > max_distance_m or not self.valid[row, col]:
             return None
-        with Dataset(self.path) as ds:
-            rrs = [_float_array(ds[name][row, col]).item() for name in self.variables]
+        if hasattr(self, "dataset"):
+            pixel = dict(zip(self.dataset.lat.dims, (row, col)))
+            rrs = self.dataset.Rrs.isel(pixel).sel(wavelength=self.wavelengths).values
+        else:
+            with Dataset(self.path) as ds:
+                rrs = [
+                    _float_array(ds[name][row, col]).item() for name in self.variables
+                ]
         return row, col, np.array(rrs)
 
-    def overlay_data(self, max_distance_m):
+    def overlay_data(self, max_distance_m, colormap="viridis", vmin=None, vmax=None):
         if not np.isfinite(max_distance_m) or max_distance_m <= 0:
             raise ValueError("max_distance_m must be positive and finite.")
         lat, lon = self.lat[self.geo], self.lon[self.geo]
@@ -111,14 +140,21 @@ class _Scene:
             d.reshape(xx.shape) * _EARTH_RADIUS_M <= max_distance_m
         )
         low, high = np.percentile(self.preview[preview_valid], [2, 98])
+        if vmin is not None or vmax is not None:
+            low = low if vmin is None else vmin
+            high = high if vmax is None else vmax
+            if not np.isfinite([low, high]).all() or low >= high:
+                raise ValueError("Color limits must be finite with vmin < vmax.")
         scale = (shown - low) / (high - low) if high > low else np.full_like(shown, 0.5)
         try:
+            if self.path is None:
+                raise FileNotFoundError
             rgba = rgb_on_l2w(self.path).reshape(-1, 4)[pixels].copy()
         except FileNotFoundError:
             rgba = np.zeros((*pixels.shape, 4), dtype=np.uint8)
         in_scene = d.reshape(xx.shape) * _EARTH_RADIUS_M <= max_distance_m
         rgba[~in_scene, 3] = 0
-        colors = colormaps["viridis"](np.clip(scale, 0, 1))[..., :3] * 255
+        colors = colormaps[colormap](np.clip(scale, 0, 1))[..., :3] * 255
         blend = np.where(rgba[..., 3, None] > 0, 0.78, 1.0)[valid]
         rgba[valid, :3] = (
             blend * colors[valid] + (1 - blend) * rgba[valid, :3]

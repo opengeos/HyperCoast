@@ -43,3 +43,32 @@ def test_click_reads_native_rrs_and_never_fills_a_masked_pixel(tmp_path):
     )
     assert "No valid Rrs" in status.value
     assert not spectrum.value
+
+
+def test_pace_style_map_uses_the_shared_spectral_widget():
+    import xarray as xr
+
+    ds = xr.Dataset(
+        {
+            "Rrs": (
+                ("y", "x", "wavelength"),
+                [[[0.001, 0.004], [np.nan, np.nan]], [[-0.001, 0.005], [0.003, 0.006]]],
+            )
+        },
+        coords={
+            "lat": (("y", "x"), [[28.001, 28.001], [28, 28]]),
+            "lon": (("y", "x"), [[-94, -93.999], [-94, -93.999]]),
+            "wavelength": [440, 559],
+        },
+    )
+    m = hypercoast.Map()
+    m.add_emit_l2w(
+        ds, wavelengths=[559], colormap="jet", vmin=0, vmax=0.02, zoom_to_layer=False
+    )
+    m.add_colormap(cmap="jet", vmin=0, vmax=0.02, label="Rrs (sr^-1)")
+    m.add("spectral", xlim=(400, 900))
+    m._interaction_callbacks(type="click", coordinates=[28.0, -94.0])
+    np.testing.assert_allclose(m._spectral_data["(28.0000 -94.0000)"], [-0.001, 0.005])
+    before = set(m._spectral_data)
+    m._interaction_callbacks(type="click", coordinates=[28.001, -93.999])
+    assert set(m._spectral_data) == before
