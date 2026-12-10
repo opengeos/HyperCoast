@@ -189,3 +189,19 @@ def test_read_emit_l2w_dataset_feeds_the_map(tmp_path):
             np.testing.assert_allclose(
                 m._spectral_data["(28.0010 -94.0000)"], [0.001, 0.004]
             )
+
+
+def test_rgb_background_is_skipped_without_netcdf4(tmp_path, monkeypatch):
+    import hypercoast._emit_l2w_viewer as viewer
+
+    path = _write_l2w(tmp_path / "scene_L2W.nc")
+    (tmp_path / "scene_L2R.nc").touch()
+    scene = _Scene(path)
+
+    def missing(*args, **kwargs):
+        raise ImportError("no netCDF4")
+
+    monkeypatch.setattr(viewer, "rgb_on_l2w", missing)
+    with pytest.warns(UserWarning, match="RGB background"):
+        uri, *_ = scene.overlay_data(130)
+    assert uri.startswith("data:image/png;base64,")

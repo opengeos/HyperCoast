@@ -89,12 +89,14 @@ def rgb_on_l2w(l2w, rgb_source=None):
     outside the source scene. Fails on mismatched geolocation instead of
     silently overlaying an unrelated or misaligned RGB.
     """
+    # Find the sibling first, so a missing one is reported before netCDF4.
+    rgb_path = _rgb_path(l2w, rgb_source)
     Dataset = netcdf4_dataset()
 
     with Dataset(l2w) as ds:
         geo = _geo(ds)
         date = getattr(ds, "isodate", None)
-    with Dataset(_rgb_path(l2w, rgb_source)) as ds:
+    with Dataset(rgb_path) as ds:
         if date and getattr(ds, "isodate", date) != date:
             raise ValueError("RGB and L2W refer to different scenes.")
         _check_grid(geo, _geo(ds), "RGB source")

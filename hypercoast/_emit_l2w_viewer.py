@@ -120,7 +120,7 @@ class _Scene:
                     self._rgba = rgb_on_l2w(self.path)
                 except FileNotFoundError:
                     pass
-                except (ValueError, KeyError, OSError) as error:
+                except (ValueError, KeyError, OSError, ImportError) as error:
                     warnings.warn(f"Skipping the RGB background: {error}", stacklevel=3)
         return self._rgba
 
