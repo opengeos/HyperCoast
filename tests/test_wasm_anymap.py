@@ -347,3 +347,183 @@ def test_export_to_image_in_memory_flips_south_up_transform():
     assert read_arr.shape == (1, 2, 2)
     assert np.allclose(read_arr[0, 0], [3.0, 4.0])
     assert raster.transform[5] < 0
+
+
+@pytest.mark.skipif(not has_terrio(), reason="terrio is required")
+def test_convert_coords_works_without_pyproj():
+    """Verify convert_coords uses terrio.transform_points when pyproj is unavailable."""
+    code = """
+import builtins
+real_import = builtins.__import__
+def guarded(name, *a, **kw):
+    if name.split(".")[0] == "pyproj":
+        raise ImportError("Blocked pyproj")
+    return real_import(name, *a, **kw)
+builtins.__import__ = guarded
+
+from hypercoast.common import convert_coords
+res = convert_coords([(29.5, -90.0)], "EPSG:4326", "EPSG:32615")
+assert len(res) == 1
+x, y = res[0]
+assert abs(x - 790851.4349642852) < 1e-3
+assert abs(y - 3267135.125447069) < 1e-3
+assert convert_coords([], "EPSG:4326", "EPSG:32615") == []
+print("CONVERT_COORDS_OK")
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}"
+    assert "CONVERT_COORDS_OK" in proc.stdout
+
+
+@pytest.mark.skipif(not has_terrio(), reason="terrio is required")
+def test_emit_to_image_preserves_geographic_crs_for_cog_tiler():
+    """Ensure emit_to_image + array_to_cog_bytes keeps EPSG:4326 CRS for cog-tiler-wasm."""
+    import terrio
+
+    from hypercoast.emit import emit_to_image
+    from hypercoast.io_backend import prefer_terrio_raster
+
+    ds = _make_synthetic_cube(n_bands=4, rows=12, cols=16)
+    with prefer_terrio_raster():
+        raster = emit_to_image(
+            ds, wavelengths=[450, 650, 850], output=None, backend="terrio"
+        )
+    assert raster.crs is not None
+    cog_bytes = array_to_cog_bytes(raster)
+    roundtrip = terrio.open_bytes(cog_bytes, "emit.tif")
+    assert roundtrip.crs is not None
+
+
+@pytest.mark.skipif(
+    not (has_anymap() and has_terrio()),
+    reason="anymap-ts and terrio are required",
+)
+def test_anymap_sanitizes_non_finite_nodata_and_layer_type():
+    """Verify non-finite nodata (np.nan) never leaks into strict JSON widget comm payloads."""
+    import json
+
+    ds = _make_synthetic_cube(n_bands=4, rows=12, cols=16)
+    m = AnymapMap()
+    m.add_emit(ds, wavelengths=[450, 650, 850], nodata=np.nan, layer_name="EMIT-json")
+    add_call = m._js_calls[-1]
+    assert "nodata" not in add_call["kwargs"]
+    json.dumps(add_call, allow_nan=False)
+    assert m._layers["EMIT-json"]["type"] == "cog-wasm"
+
+    m.update_raster("EMIT-json", nodata=np.nan, vmin=0.0, vmax=0.4, opacity=0.85)
+    upd_call = m._js_calls[-1]
+    assert "nodata" not in upd_call["kwargs"]
+    json.dumps(upd_call, allow_nan=False)
+
+
+@pytest.mark.skipif(not has_terrio(), reason="terrio is required")
+def test_all_sensors_read_cog_and_extract_without_desktop_packages(tmp_path):
+    """Verify all 9 sensors read, export COG bytes with CRS, and extract spectra without desktop deps."""
+    import terrio
+
+    from tests.test_terrio_parity import (
+        _make_aviris_envi,
+        _make_emit_nc,
+        _make_enmap,
+        _make_neon_h5,
+        _make_pace_nc,
+        _make_prisma_he5,
+        _make_tanager_h5,
+    )
+
+    files = {
+        "emit": str(_make_emit_nc(tmp_path / "emit.nc")),
+        "pace": str(_make_pace_nc(tmp_path / "pace.nc")),
+        "neon": str(_make_neon_h5(tmp_path / "neon.h5")),
+        "prisma": str(_make_prisma_he5(tmp_path / "prisma.he5")),
+        "tanager": str(_make_tanager_h5(tmp_path / "tanager.h5")),
+        "aviris": str(_make_aviris_envi(tmp_path)),
+        "enmap": str(_make_enmap(tmp_path)),
+    }
+    arr = np.arange(3 * 4 * 4, dtype=np.float32).reshape(3, 4, 4) * 0.01 + 0.05
+    desis_tif = tmp_path / "desis.tif"
+    terrio.Raster.from_array(
+        arr, (500000.0, 30.0, 0.0, 4100000.0, 0.0, -30.0), crs="EPSG:32610"
+    ).write(
+        str(desis_tif),
+        band_metadata=[
+            {"description": "450.0"},
+            {"description": "550.0"},
+            {"description": "650.0"},
+        ],
+    )
+    files["desis"] = str(desis_tif)
+
+    wyvern_tif = tmp_path / "wyvern.tif"
+    terrio.Raster.from_array(
+        arr, (500000.0, 5.0, 0.0, 4100000.0, 0.0, -5.0), crs="EPSG:32610"
+    ).write(
+        str(wyvern_tif),
+        band_metadata=[
+            {"description": "Band_503"},
+            {"description": "Band_560"},
+            {"description": "Band_660"},
+        ],
+    )
+    files["wyvern"] = str(wyvern_tif)
+
+    code = f"""
+import builtins
+BLOCKED = {{
+    "leafmap", "ipyleaflet", "bqplot", "ipyfilechooser", "ipywidgets",
+    "localtileserver", "geopandas", "rasterio", "rioxarray", "h5py",
+    "netCDF4", "requests", "matplotlib", "psutil", "earthaccess", "pyproj",
+}}
+real_import = builtins.__import__
+def guarded(name, *a, **kw):
+    if name.split(".")[0] in BLOCKED:
+        raise ImportError(f"Blocked in WASM test: {{name}}")
+    return real_import(name, *a, **kw)
+builtins.__import__ = guarded
+
+import terrio
+from hypercoast.io_backend import array_to_cog_bytes, prefer_terrio_raster
+from hypercoast.registry import extract_sensor, read_sensor, sensor_to_image
+
+files = {files!r}
+pts = {{
+    "emit": (34.15, -118.15),
+    "pace": (28.9, -89.9),
+    "neon": (37.046, -123.0),
+    "prisma": (37.046, -123.0),
+    "tanager": (34.1667, -118.1667),
+    "aviris": (37.046, -123.0),
+    "enmap": (37.046, -123.0),
+    "desis": (37.046, -123.0),
+    "wyvern": (37.046, -123.0),
+}}
+for sensor, path in files.items():
+    ds = read_sensor(sensor, path, backend="terrio")
+    with prefer_terrio_raster():
+        raster = sensor_to_image(sensor, ds, output=None, backend="terrio")
+    cog = array_to_cog_bytes(raster)
+    rt = terrio.open_bytes(cog, "scene.tif")
+    assert rt.crs is not None, f"{{sensor}} lost CRS"
+    lat, lon = pts[sensor]
+    if sensor == "emit":
+        sp = ds["reflectance"].sel(latitude=lat, longitude=lon, method="nearest")
+    elif sensor == "tanager":
+        sp = extract_sensor(sensor, ds, lat=lat, lon=lon, delta=0.05, backend="terrio")
+    else:
+        sp = extract_sensor(sensor, ds, lat=lat, lon=lon, backend="terrio")
+    assert sp.size >= 3, f"{{sensor}} empty spectrum"
+print("ALL_NINE_SENSORS_WASM_OK")
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}"
+    assert "ALL_NINE_SENSORS_WASM_OK" in proc.stdout

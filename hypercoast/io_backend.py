@@ -565,7 +565,11 @@ def write_array_with_terrio(
     arr, detected_crs, final_transform = _prepare_band_first_array(
         data, transpose=transpose, dtype=dtype, transform=transform
     )
-    final_crs = format_crs(crs) if crs is not None else detected_crs
+    final_crs = (
+        format_crs(crs)
+        if crs is not None
+        else (detected_crs or _infer_geographic_crs(data))
+    )
 
     cellsize = kwargs.pop("cellsize", None)
     if final_transform is None:
@@ -679,7 +683,11 @@ def export_to_image(
             arr, detected_crs, final_transform = _prepare_band_first_array(
                 data, transpose=transpose, dtype=dtype, transform=transform
             )
-            final_crs = format_crs(crs) if crs is not None else detected_crs
+            final_crs = (
+                format_crs(crs)
+                if crs is not None
+                else (detected_crs or _infer_geographic_crs(data))
+            )
             gt = (
                 _affine_to_gdal_gt(final_transform)
                 if final_transform is not None

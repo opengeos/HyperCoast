@@ -1,0 +1,73 @@
+name: Pyodide WASM smoke test
+
+on:
+    push:
+        branches:
+            - main
+            - master
+    pull_request:
+        branches:
+            - main
+            - master
+
+permissions:
+    contents: read
+
+jobs:
+    pyodide-smoke:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+
+            - name: Install uv
+              uses: astral-sh/setup-uv@v10.4.2
+              with:
+                  version: "0.13.13"
+
+            - name: Set up Python 3.13
+              run: uv python install 3.13
+
+            - name: Set up Node.js
+              uses: actions/setup-node@v4
+              with:
+                  node-version: "22"
+
+            - name: Build wheels and generate hyperspectral fixtures
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  mkdir -p /tmp/wasm_wheels /tmp/wasm_fixtures
+                  uv build --wheel --out-dir /tmp/wasm_wheels
+                  gh release download --repo opengeos/terrio --pattern '*pyemscripten*' --dir /tmp/wasm_wheels --clobber
+                  uv venv --seed --python 3.13 /tmp/fixture_venv
+                  /tmp/fixture_venv/bin/pip download --no-deps --dest /tmp/wasm_wheels "anymap-ts>=0.18.0"
+                  uv pip install --python /tmp/fixture_venv/bin/python affine h5py netCDF4 numpy pandas pytest scipy terrio xarray
+                  uv pip install --python /tmp/fixture_venv/bin/python --no-deps /tmp/wasm_wheels/hypercoast-*.whl
+                  PYTHONPATH="$GITHUB_WORKSPACE" /tmp/fixture_venv/bin/python -c "
+                  from pathlib import Path
+                  from tests.test_terrio_parity import (
+                      _make_emit_nc,
+                      _make_neon_h5,
+                      _make_pace_nc,
+                      _make_prisma_he5,
+                      _make_tanager_h5,
+                  )
+                  d = Path('/tmp/wasm_fixtures')
+                  _make_emit_nc(d / 'emit.nc')
+                  _make_pace_nc(d / 'pace.nc')
+                  _make_neon_h5(d / 'neon.h5')
+                  _make_prisma_he5(d / 'prisma.he5')
+                  _make_tanager_h5(d / 'tanager.h5')
+                  "
+
+            - name: Run Pyodide smoke test
+              run: |
+                  mkdir -p /tmp/pyodide_runner
+                  cd /tmp/pyodide_runner
+                  npm init -y >/dev/null
+                  npm install --no-audit --no-fund pyodide@0.29.5
+                  node "$GITHUB_WORKSPACE/scripts/test_pyodide.mjs" \
+                      /tmp/wasm_wheels/terrio-*pyemscripten*.whl \
+                      /tmp/wasm_wheels/hypercoast-*.whl \
+                      /tmp/wasm_wheels/anymap_ts-*.whl \
+                      --fixtures /tmp/wasm_fixtures

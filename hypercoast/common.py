@@ -638,6 +638,25 @@ def convert_coords(
     Returns:
         List of tuples containing converted coordinates in the format (x, y).
     """
+    if not coords:
+        return []
+
+    from .io_backend import format_crs, has_terrio
+
+    src_crs = format_crs(from_epsg) or str(from_epsg)
+    dst_crs = format_crs(to_epsg) or str(to_epsg)
+
+    if has_terrio():
+        try:
+            import terrio
+
+            lons = [float(lon) for _, lon in coords]
+            lats = [float(lat) for lat, _ in coords]
+            xs, ys = terrio.transform_points(lons, lats, src_crs, dst_crs)
+            return [(float(x), float(y)) for x, y in zip(xs, ys)]
+        except Exception:
+            pass
+
     import pyproj
 
     # Define the coordinate transformation

@@ -17,7 +17,16 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 import numpy as np
 import xarray as xr
 
-from .io_backend import array_to_cog_bytes, is_wasm, prefer_terrio_raster
+from .io_backend import array_to_cog_bytes, get_crs, is_wasm, prefer_terrio_raster
+
+
+def _finite_float(value: Optional[float]) -> Optional[float]:
+    """Return ``float(value)`` when finite, else ``None`` (safe for JSON comm)."""
+    if value is None:
+        return None
+    fval = float(value)
+    return fval if np.isfinite(fval) else None
+
 
 try:
     from anymap_ts import MapLibreMap as _MapLibreBase
@@ -176,6 +185,8 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
         compress: str = "DEFLATE",
         before_id: Optional[str] = None,
         cog_tiler_url: Optional[str] = None,
+        crs: Any = None,
+        transform: Any = None,
         **kwargs: Any,
     ) -> None:
         """Add a raster layer rendered client-side via ``cog-tiler-wasm``.
@@ -211,21 +222,34 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
         ):
             eff_vmin, eff_vmax = _auto_rescale(source, vmin, vmax, nodata=nodata)
 
-        payload = _to_cog_payload(source, nodata=nodata, compress=compress)
+        payload = _to_cog_payload(
+            source,
+            crs=crs,
+            transform=transform,
+            nodata=nodata,
+            compress=compress,
+        )
+
+        # Avoid non-finite floats (such as nodata=np.nan) in JSON widget comm messages.
+        js_vmin = _finite_float(eff_vmin)
+        js_vmax = _finite_float(eff_vmax)
+        js_nodata = _finite_float(nodata)
+        js_gamma = _finite_float(gamma)
+        js_opacity = _finite_float(opacity)
 
         self.add_cog_wasm_layer(
             source=payload,
             name=layer_name,
             bidx=indexes,
             colormap=colormap,
-            vmin=eff_vmin,
-            vmax=eff_vmax,
+            vmin=js_vmin,
+            vmax=js_vmax,
             rescale=rescale,
-            nodata=nodata,
+            nodata=js_nodata,
             stretch=stretch,
-            gamma=gamma,
+            gamma=js_gamma,
             reversed=reversed,
-            opacity=opacity,
+            opacity=js_opacity if js_opacity is not None else 1.0,
             visible=visible,
             fit_bounds=zoom_to_layer,
             before_id=before_id,
@@ -233,6 +257,19 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
             cog_tiler_url=cog_tiler_url,
             **kwargs,
         )
+        # Mark as non-native so BaseMapRenderer.restoreState() skips calling
+        # map.addLayer() without a source before addCogWasmLayer replays.
+        if (
+            layer_name in self._layers
+            and self._layers[layer_name].get("backend") == "cog-tiler-wasm"
+        ):
+            self._layers = {
+                **self._layers,
+                layer_name: {
+                    **self._layers[layer_name],
+                    "type": "cog-wasm",
+                },
+            }
 
     def update_raster(
         self,
@@ -267,14 +304,14 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
             layer_id=layer_name,
             bidx=indexes,
             colormap=colormap,
-            vmin=vmin,
-            vmax=vmax,
+            vmin=_finite_float(vmin),
+            vmax=_finite_float(vmax),
             rescale=rescale,
-            nodata=nodata,
+            nodata=_finite_float(nodata),
             stretch=stretch,
-            gamma=gamma,
+            gamma=_finite_float(gamma),
             reversed=reversed,
-            opacity=opacity,
+            opacity=_finite_float(opacity),
         )
 
     def _register_dataset(
@@ -324,6 +361,7 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
             **kwargs: Additional keyword arguments passed to :meth:`add_raster`.
         """
         var_name: Optional[str] = None
+        ds_crs = get_crs(source)
         if isinstance(source, xr.Dataset):
             if not source.data_vars:
                 raise ValueError("Dataset contains no data variables.")
@@ -332,6 +370,7 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
         else:
             da = source
 
+        da_crs = get_crs(da) or ds_crs
         self.add_raster(
             da,
             indexes=indexes,
@@ -344,6 +383,7 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
             zoom_to_layer=zoom_to_layer,
             visible=visible,
             opacity=opacity,
+            crs=da_crs,
             **kwargs,
         )
         self._register_dataset(layer_name, source, sensor=None, variable=var_name)
@@ -368,7 +408,7 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
         **kwargs: Any,
     ) -> None:
         """Common helper for rendering any registered hyperspectral sensor via WASM COG."""
-        from .registry import read_sensor, sensor_to_image
+        from .registry import get_sensor, read_sensor, sensor_to_image
 
         eff_layer_name = layer_name or sensor.upper()
         dataset = source
@@ -387,6 +427,14 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
                 backend="terrio",
                 **img_kwargs,
             )
+        fallback_crs = None
+        if getattr(raster, "crs", None) is None:
+            if isinstance(dataset, (xr.Dataset, xr.DataArray)):
+                fallback_crs = get_crs(dataset)
+            if fallback_crs is None:
+                handler = get_sensor(sensor)
+                if handler.crs and handler.crs.upper().startswith("EPSG:"):
+                    fallback_crs = handler.crs
         self.add_raster(
             raster,
             indexes=indexes,
@@ -399,6 +447,7 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
             zoom_to_layer=zoom_to_layer,
             visible=visible,
             opacity=opacity,
+            crs=fallback_crs,
             **kwargs,
         )
         self._register_dataset(eff_layer_name, dataset, sensor=sensor)
