@@ -257,16 +257,19 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
             cog_tiler_url=cog_tiler_url,
             **kwargs,
         )
-        # Mark as non-native so BaseMapRenderer.restoreState() skips calling
-        # map.addLayer() without a source before addCogWasmLayer replays.
+        # Workaround for anymap-ts==0.18.0: BaseMapRenderer.restoreState() tries to
+        # call map.addLayer() for native "raster" entries without a source before
+        # addCogWasmLayer replays. Marking it non-native avoids that error safely.
+        layer_meta = self._layers.get(layer_name)
         if (
-            layer_name in self._layers
-            and self._layers[layer_name].get("backend") == "cog-tiler-wasm"
+            isinstance(layer_meta, dict)
+            and layer_meta.get("backend") == "cog-tiler-wasm"
+            and layer_meta.get("type") == "raster"
         ):
             self._layers = {
                 **self._layers,
                 layer_name: {
-                    **self._layers[layer_name],
+                    **layer_meta,
                     "type": "cog-wasm",
                 },
             }
@@ -370,7 +373,8 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
         else:
             da = source
 
-        da_crs = get_crs(da) or ds_crs
+        caller_crs = kwargs.pop("crs", None)
+        da_crs = caller_crs if caller_crs is not None else (get_crs(da) or ds_crs)
         self.add_raster(
             da,
             indexes=indexes,
@@ -427,8 +431,9 @@ class AnymapMap(_MapLibreBase):  # type: ignore[misc]
                 backend="terrio",
                 **img_kwargs,
             )
-        fallback_crs = None
-        if getattr(raster, "crs", None) is None:
+        caller_crs = kwargs.pop("crs", None)
+        fallback_crs = caller_crs
+        if fallback_crs is None and getattr(raster, "crs", None) is None:
             if isinstance(dataset, (xr.Dataset, xr.DataArray)):
                 fallback_crs = get_crs(dataset)
             if fallback_crs is None:

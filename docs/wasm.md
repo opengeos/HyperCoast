@@ -51,6 +51,7 @@ pip install -r lite/requirements.txt
 # Place terrio-*pyemscripten*.whl, hypercoast-*.whl, and anymap_ts-*.whl in lite/wheels/
 cd lite && jupyter lite build
 # Verify the built notebooks headlessly in Chromium
+python -m playwright install chromium
 python ../scripts/test_jupyterlite.py ../site/lite
 ```
 

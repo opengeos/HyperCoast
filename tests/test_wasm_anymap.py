@@ -420,6 +420,11 @@ def test_anymap_sanitizes_non_finite_nodata_and_layer_type():
     assert "nodata" not in upd_call["kwargs"]
     json.dumps(upd_call, allow_nan=False)
 
+    # Verify explicit crs= override works on both add_dataset and add_emit
+    m.add_dataset(ds, crs="EPSG:4326", layer_name="DS-crs")
+    m.add_emit(ds, wavelengths=[450, 650, 850], crs="EPSG:4326", layer_name="EMIT-crs")
+    assert m._js_calls[-1]["kwargs"]["id"] == "EMIT-crs"
+
 
 @pytest.mark.skipif(not has_terrio(), reason="terrio is required")
 def test_all_sensors_read_cog_and_extract_without_desktop_packages(tmp_path):
