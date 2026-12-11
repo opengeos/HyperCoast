@@ -13,7 +13,7 @@
   "use strict";
 
   const TERRIO_URL = "https://cdn.jsdelivr.net/npm/terrio-js@0.13.1/terrio.js";
-  const COG_TILER_URL = "https://esm.sh/cog-tiler-wasm@0.6.1";
+  const COG_TILER_URL = "https://esm.sh/cog-tiler-wasm@0.6.2";
   const MAPLIBRE_JS_URL = "https://esm.sh/maplibre-gl@5.24.0";
   const MAPLIBRE_CSS_URL = "https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css";
 
@@ -75,6 +75,8 @@
   let spectra = [];
   let pendingStyleHandler = null;
   let resizeAttached = false;
+  let session = { tiles: 0, points: 0 };
+  let readyStatusText = "";
 
   const $ = (id) => document.getElementById(id);
 
@@ -83,6 +85,25 @@
     if (!el) return;
     el.textContent = text;
     el.classList.toggle("hcp-error", !!isError);
+    if (!isError && (text.startsWith("Ready:") || text.startsWith("Streaming ") || text.startsWith("Loaded "))) {
+      readyStatusText = text;
+    }
+  }
+
+  function updateActivityStatus(s = session) {
+    if (s !== session || s.points > 0) return;
+    const el = $("hcp-status");
+    if (!el || el.classList.contains("hcp-error")) return;
+    const cur = el.textContent || "";
+    const isTileMsg = cur.startsWith("Loading tiles (");
+    const isReadyMsg = !!readyStatusText && cur === readyStatusText;
+    if (s.tiles > 0 && currentScene && currentScene.kind === "direct-cog") {
+      if (isReadyMsg || isTileMsg) {
+        el.textContent = `Loading tiles (${s.tiles} in flight)...`;
+      }
+    } else if (isTileMsg && readyStatusText) {
+      el.textContent = readyStatusText;
+    }
   }
 
   function errMsg(e) {
@@ -161,12 +182,22 @@
       if (!Number.isInteger(z) || !Number.isInteger(x) || !Number.isInteger(y)) {
         return { data: TRANSPARENT_PNG };
       }
+      const signal = abortController ? abortController.signal : undefined;
+      const s = session;
+      s.tiles += 1;
+      updateActivityStatus(s);
       try {
-        const png = await protocolState.cogSource.renderTilePNG(z, x, y, protocolState.render);
+        const renderOpts = signal ? { ...protocolState.render, signal } : protocolState.render;
+        const png = await protocolState.cogSource.renderTilePNG(z, x, y, renderOpts);
         return { data: png };
       } catch (e) {
-        console.error("hc-cog tile error:", e);
+        if (!e || e.name !== "AbortError") {
+          console.error("hc-cog tile error:", e);
+        }
         return { data: TRANSPARENT_PNG };
+      } finally {
+        s.tiles = Math.max(0, s.tiles - 1);
+        updateActivityStatus(s);
       }
     });
     protocolRegistered = true;
@@ -189,6 +220,7 @@
     currentScene = null;
     currentCogBytes = null;
     protocolState.cogSource = null;
+    readyStatusText = "";
     if ($("hcp-download-tif")) $("hcp-download-tif").disabled = true;
     clearSpectra();
   }
@@ -228,11 +260,22 @@
       bounds.every((v) => typeof v === "number" && Number.isFinite(v));
     currentBounds = validBounds ? bounds : null;
 
+    let sourceMaxZoom;
+    if (protocolState.cogSource && typeof protocolState.cogSource.info === "function") {
+      try {
+        const mz = Number(protocolState.cogSource.info().maxzoom);
+        if (Number.isInteger(mz) && mz >= 0 && mz <= 22) sourceMaxZoom = mz;
+      } catch {
+        // leave default maxzoom
+      }
+    }
+
     map.addSource(SOURCE_ID, {
       type: "raster",
       tiles: [`${PROTOCOL}://${revision}/{z}/{x}/{y}`],
       tileSize: 256,
       ...(validBounds ? { bounds } : {}),
+      ...(sourceMaxZoom !== undefined ? { maxzoom: sourceMaxZoom } : {}),
     });
     const opacity = Number($("hcp-opacity").value) / 100;
     map.addLayer({
@@ -391,7 +434,7 @@
 
         if (autoStretch) {
           try {
-            const stats = await currentScene.cogSource.statistics({ maxSize: 256 });
+            const stats = await currentScene.cogSource.statistics({ maxSize: 256, bidx });
             if (gen !== generation || rGen !== renderGeneration) return;
             const bandStats = bidx.map((b) => stats[`b${b}`]).filter(Boolean);
             if (bandStats.length > 0) {
@@ -850,13 +893,50 @@
           xUnit = "Band Index";
         }
       } else if (currentScene.kind === "direct-cog") {
-        const res = await currentScene.cogSource.point(lng, lat);
-        if (gen !== generation || epoch !== spectraEpoch || !currentScene) return;
+        const s = session;
+        s.points += 1;
+        setStatus(`Extracting spectrum at (${lat.toFixed(4)}, ${lng.toFixed(4)})...`, false);
+        if (map && typeof map.getCanvas === "function") {
+          map.getCanvas().style.cursor = "wait";
+        }
+        let res;
+        try {
+          res = await currentScene.cogSource.point(lng, lat);
+        } finally {
+          s.points = Math.max(0, s.points - 1);
+          if (s === session && s.points === 0) {
+            if (map && typeof map.getCanvas === "function") {
+              map.getCanvas().style.cursor = "";
+            }
+            const el = $("hcp-status");
+            if (
+              el &&
+              (el.textContent || "").startsWith("Extracting spectrum at (") &&
+              readyStatusText
+            ) {
+              setStatus(readyStatusText, false);
+              updateActivityStatus(s);
+            }
+          }
+        }
+        if (gen !== generation || epoch !== spectraEpoch || !currentScene || s !== session) {
+          return;
+        }
         if (!res || res.outside) {
           setStatus(`Clicked (${lat.toFixed(4)}, ${lng.toFixed(4)}) is outside raster bounds.`, false);
           return;
         }
-        yValues = res.values;
+        const rawNodata = currentScene.info ? currentScene.info.nodata : null;
+        const hasNodata = typeof rawNodata === "number" && Number.isFinite(rawNodata);
+        const isFloat32 = currentScene.info && currentScene.info.dtype === "float32";
+        const nodata = hasNodata && isFloat32 ? Math.fround(rawNodata) : rawNodata;
+        yValues = Array.from(res.values || [], (v) =>
+          hasNodata && (isFloat32 ? Math.fround(v) : v) === nodata ? NaN : v,
+        );
+        if (!yValues.some((v) => Number.isFinite(v))) {
+          setStatus(`Clicked (${lat.toFixed(4)}, ${lng.toFixed(4)}) is nodata.`, false);
+          return;
+        }
         xValues = yValues.map((_, i) => i + 1);
         xUnit = "Band Index";
       }
@@ -1108,6 +1188,7 @@
   function teardown() {
     generation += 1;
     renderGeneration += 1;
+    session = { tiles: 0, points: 0 };
     releaseScene();
     if (resizeAttached) {
       window.removeEventListener("resize", drawChart);
@@ -1132,6 +1213,7 @@
     if (root.dataset.ready) return;
     root.dataset.ready = "1";
     const initGen = ++generation;
+    session = { tiles: 0, points: 0 };
 
     try {
       maplibregl = await loadMapLibre();

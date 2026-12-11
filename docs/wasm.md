@@ -55,6 +55,12 @@ node scripts/test_pyodide.mjs path/to/terrio-pyemscripten.whl path/to/hypercoast
 ## Known Browser & WASM Constraints
 
 - **No direct HTTP reads inside `terrio` WASM**: `terrio`'s Pyodide wheel disables native HTTP/TLS crates. Fetch remote files into Pyodide's virtual filesystem first with `pyodide.http.pyfetch` (from CORS-enabled URLs) or pass `bytes`. For pre-published CORS-enabled COGs, `m.add_raster("https://.../scene.tif")` streams directly in JS through `cog-tiler-wasm`.
-- **COG compression**: Use `compress="DEFLATE"` (the default) with `driver="COG"` so `cog-tiler-wasm` decodes all overview levels cleanly.
+- **COG layout & compression**: For multi-band hyperspectral COGs streamed over HTTP, generate a **band-interleaved COG** (`INTERLEAVE=BAND`) with `256x256` tiles and `DEFLATE` compression using `terrio convert`:
+  ```bash
+  terrio convert input.tif output_cog.tif -f COG \
+    --compress DEFLATE --tile-size 256 \
+    --co INTERLEAVE=BAND --co PREDICTOR=3
+  ```
+  Band interleaving lets `cog-tiler-wasm` fetch only the 1 or 3 displayed bands for map rendering and zooming instead of downloading all bands at once, while `256x256` tiles with `DEFLATE` + `PREDICTOR=3` keep per-tile payloads small for full-spectrum point queries too. (Use `--co PREDICTOR=3` for floating-point data and `--co PREDICTOR=2` for integer data.)
 - **32-bit WASM memory ceiling**: Pyodide has a ~2 to 4 GB address space, so keep browser scenes modest or spatially/spectrally subsetted.
 - **Desktop-only features**: PyTorch water-quality models (`chla`, `moe_vae`), `earthaccess` interactive login flows, and `run_acolite` (subprocess) remain desktop/server-only.

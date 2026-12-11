@@ -155,3 +155,14 @@ Explore, visualize, and extract spectral signatures from hyperspectral and multi
     <pre id="hcp-info" class="hcp-info">No dataset loaded.</pre>
   </details>
 </div>
+
+!!! tip "Optimizing multi-band hyperspectral COGs for fast browser streaming"
+    For large multi-band hyperspectral rasters (such as Wyvern, EnMAP, or DESIS) hosted on S3, GitHub, or Source Cooperative, convert them to a **band-interleaved Cloud Optimized GeoTIFF** (`INTERLEAVE=BAND`) with `256x256` tiles using [`terrio`](https://terrio.dev/):
+
+    ```bash
+    terrio convert input.tif output_cog.tif -f COG \
+      --compress DEFLATE --tile-size 256 \
+      --co INTERLEAVE=BAND --co PREDICTOR=3
+    ```
+
+    Pixel-interleaved (`INTERLEAVE=PIXEL`) COGs pack all bands into every tile, so rendering a 3-band RGB composite or zooming in downloads every spectral band (often 20+ MB per `512x512` tile). Band-interleaved (`INTERLEAVE=BAND`) COGs store each band in its own `256x256` tile, so RGB rendering downloads only the 3 displayed bands (for a 23-band `512x512` raster, shrinking individual tile payloads from ~20 MB to ~200 KB) and keeps zooming responsive; full-spectrum point clicks read all bands across those smaller compressed tiles instead of inflating huge pixel-interleaved blocks. Omit `--co PREDICTOR=3` for integer rasters (or use `--co PREDICTOR=2`).
