@@ -770,6 +770,82 @@ class Map(_LeafmapMapBase):
         if zoom_to_layer:
             self.fit_bounds(bounds)
 
+    def add_msi_l2w(
+        self,
+        source,
+        wavelengths=None,
+        colormap="viridis",
+        vmin=None,
+        vmax=None,
+        layer_name="MSI L2W",
+        max_distance_m=130,
+        zoom_to_layer=True,
+    ):
+        """Add an ACOLITE Sentinel-2 L2W Rrs layer with native spectral clicks.
+
+        RGB uses L2W Rrs, not L2R surface reflectance. All three displayed bands
+        must be finite for an RGB pixel to be drawn and selectable; no other
+        band is required. A single band draws positive finite Rrs. Use
+        add("spectral") to inspect the native spectrum under each click.
+
+        Args:
+            source: Dataset from read_msi_l2w or a path to an ACOLITE L2W file.
+            wavelengths: One wavelength in nm (default 560), or three in
+                red, green, blue order. The closest native band must be within
+                5 nm of each requested wavelength.
+            colormap: Colormap for single-band mode.
+            vmin: Lower display limit in sr^-1.
+            vmax: Upper display limit in sr^-1.
+            layer_name: Unique name for the map layer.
+            max_distance_m: Maximum distance to a native pixel in meters.
+            zoom_to_layer: Whether to zoom to the layer extent.
+
+        Raises:
+            ValueError: If a wavelength is invalid or unavailable, RGB bands
+                repeat, the layer name is already used, or no pixels can be drawn.
+        """
+        from ipyleaflet import ImageOverlay
+
+        from ._emit_l2w_viewer import _Scene
+
+        waves = np.atleast_1d(560 if wavelengths is None else wavelengths).astype(float)
+        if (
+            waves.ndim != 1
+            or waves.size not in (1, 3)
+            or not np.isfinite(waves).all()
+            or not ((400 <= waves) & (waves <= 900)).all()
+        ):
+            raise ValueError(
+                "Choose one wavelength or three RGB wavelengths in 400-900 nm."
+            )
+        if not hasattr(self, "cog_layer_dict"):
+            self.cog_layer_dict = {}
+        if layer_name in self.cog_layer_dict:
+            raise ValueError(f"Choose a unique layer name: {layer_name}")
+        scene = (
+            _Scene.from_dataset(source, msi_wavelengths=waves)
+            if isinstance(source, xr.Dataset)
+            else _Scene(source, msi_wavelengths=waves)
+        )
+        uri, bounds, _, _ = scene.overlay_data(
+            max_distance_m,
+            colormap,
+            vmin,
+            vmax,
+            use_background=False,
+        )
+        layer = ImageOverlay(url=uri, bounds=bounds, name=layer_name)
+        self.add(layer)
+        self.cog_layer_dict[layer_name] = {
+            "hyper": "EMIT_L2W",  # Same ACOLITE L2W spectral click handler.
+            "xds": source if isinstance(source, xr.Dataset) else None,
+            "source": scene,
+            "max_distance_m": max_distance_m,
+            "layer": layer,
+        }
+        if zoom_to_layer:
+            self.fit_bounds(bounds)
+
     def add_pace(
         self,
         source,
