@@ -783,12 +783,26 @@ class Map(_LeafmapMapBase):
     ):
         """Add an ACOLITE Sentinel-2 L2W Rrs layer with native spectral clicks.
 
-        Pass a Dataset from read_msi_l2w or an ACOLITE L2W path. Use one
-        wavelength (560 nm by default), or three wavelengths in red, green,
-        blue order. Color limits apply to Rrs (sr^-1); a colormap only applies
-        in single-band mode. The RGB mode combines L2W Rrs, not L2R surface
-        reflectance. After adding the layer, use add("spectral") to inspect
-        the native spectrum under each click.
+        RGB uses L2W Rrs, not L2R surface reflectance. All three displayed bands
+        must be finite for an RGB pixel to be drawn and selectable; no other
+        band is required. A single band draws positive finite Rrs. Use
+        add("spectral") to inspect the native spectrum under each click.
+
+        Args:
+            source: Dataset from read_msi_l2w or a path to an ACOLITE L2W file.
+            wavelengths: One wavelength in nm (default 560), or three in
+                red, green, blue order. The closest native band must be within
+                5 nm of each requested wavelength.
+            colormap: Colormap for single-band mode.
+            vmin: Lower display limit in sr^-1.
+            vmax: Upper display limit in sr^-1.
+            layer_name: Unique name for the map layer.
+            max_distance_m: Maximum distance to a native pixel in meters.
+            zoom_to_layer: Whether to zoom to the layer extent.
+
+        Raises:
+            ValueError: If a wavelength is invalid or unavailable, RGB bands
+                repeat, the layer name is already used, or no pixels can be drawn.
         """
         from ipyleaflet import ImageOverlay
 
@@ -808,18 +822,16 @@ class Map(_LeafmapMapBase):
             self.cog_layer_dict = {}
         if layer_name in self.cog_layer_dict:
             raise ValueError(f"Choose a unique layer name: {layer_name}")
-        wave = waves[0] if waves.size == 1 else waves[1]
         scene = (
-            _Scene.from_dataset(source, wavelength=wave)
+            _Scene.from_dataset(source, msi_wavelengths=waves)
             if isinstance(source, xr.Dataset)
-            else _Scene(source, wavelength=wave)
+            else _Scene(source, msi_wavelengths=waves)
         )
         uri, bounds, _, _ = scene.overlay_data(
             max_distance_m,
             colormap,
             vmin,
             vmax,
-            rgb_wavelengths=waves if waves.size == 3 else None,
             use_background=False,
         )
         layer = ImageOverlay(url=uri, bounds=bounds, name=layer_name)

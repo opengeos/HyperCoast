@@ -35,7 +35,7 @@ def _xyz(lat, lon):
 
 
 class _Scene:
-    def __init__(self, path, wavelength=559):
+    def __init__(self, path, wavelength=559, *, msi_wavelengths=None):
         self.path = path
         Dataset = netcdf4_dataset()
 
@@ -51,35 +51,85 @@ class _Scene:
                 raise ValueError("No native Rrs bands between 400 and 900 nm.")
             waves, self.variables = zip(*sorted(bands))
             self.wavelengths = np.asarray(waves)
-            self.green_nm, green = min(bands, key=lambda band: abs(band[0] - 559))
-            self.green = _float_array(ds[green][:])
-            self.preview_nm, preview = rrs_preview_band(ds, wavelength)
-            self.preview = (
-                self.green if preview == green else _float_array(ds[preview][:])
-            )
+            if msi_wavelengths is None:
+                self.green_nm, green = min(bands, key=lambda band: abs(band[0] - 559))
+                self.green = _float_array(ds[green][:])
+                self.preview_nm, preview = rrs_preview_band(ds, wavelength)
+                self.preview = (
+                    self.green if preview == green else _float_array(ds[preview][:])
+                )
+            else:
+                self._set_msi_bands(
+                    msi_wavelengths, lambda i: _float_array(ds[self.variables[i]][:])
+                )
 
         self._index_pixels()
 
+    def _set_msi_bands(self, requested, read_band):
+        """Load distinct native MSI bands no more than 5 nm from the request.
+
+        Args:
+            requested (array-like): One wavelength or three RGB wavelengths.
+            read_band (callable): Read the native grid at a wavelength index.
+
+        Raises:
+            ValueError: If a band is missing or RGB bands are not distinct.
+        """
+        tolerance_nm = 5
+        idx = []
+        for wave in requested:
+            i = int(np.abs(self.wavelengths - wave).argmin())
+            nearest = self.wavelengths[i]
+            if abs(nearest - wave) > tolerance_nm:
+                raise ValueError(
+                    f"No native Rrs band within {tolerance_nm} nm of {wave:g} nm "
+                    f"(nearest: {nearest:g} nm)."
+                )
+            idx.append(i)
+        if len(set(idx)) != len(idx):
+            raise ValueError("Choose three distinct native Rrs bands for RGB.")
+        if len(idx) == 3:
+            self.rgb_nm = tuple(float(self.wavelengths[i]) for i in idx)
+            self.rgb_bands = tuple(read_band(i) for i in idx)
+        else:
+            self.preview_nm = float(self.wavelengths[idx[0]])
+            self.preview = read_band(idx[0])
+
     def _index_pixels(self):
+        rgb_bands = getattr(self, "rgb_bands", None)
+        if rgb_bands is not None:
+            fields = rgb_bands
+        elif hasattr(self, "green"):
+            fields = (self.green, self.preview)
+        else:
+            fields = (self.preview,)
         if (
             self.lat.ndim != 2
             or self.lat.shape != self.lon.shape
-            or any(
-                self.lat.shape != field.shape for field in (self.green, self.preview)
-            )
+            or any(self.lat.shape != field.shape for field in fields)
         ):
             raise ValueError("Expected 2-D lat, lon, and Rrs on the same native grid.")
         self.geo = np.isfinite(self.lat) & np.isfinite(self.lon) & (abs(self.lat) <= 90)
-        self.valid = self.geo & np.isfinite(self.green) & (self.green > 0)
+        if rgb_bands is not None:
+            self.valid = self.geo.copy()
+            for band in rgb_bands:
+                self.valid &= np.isfinite(band)
+            message = "No pixels with valid Rrs in all three RGB bands."
+        elif hasattr(self, "green"):
+            self.valid = self.geo & np.isfinite(self.green) & (self.green > 0)
+            message = "No pixels with positive finite green-band Rrs."
+        else:
+            self.valid = self.geo & np.isfinite(self.preview) & (self.preview > 0)
+            message = f"No positive finite Rrs at {self.preview_nm:g} nm to plot."
         if not self.valid.any():
-            raise ValueError("No pixels with positive finite green-band Rrs.")
+            raise ValueError(message)
         # Index all geolocated pixels, including masked ones. A click must not
         # jump to a nearby valid pixel simply because the nearest is masked.
         self.flat = np.flatnonzero(self.geo)
         self.tree = cKDTree(_xyz(self.lat[self.geo], self.lon[self.geo]))
 
     @classmethod
-    def from_dataset(cls, dataset, wavelength=559):
+    def from_dataset(cls, dataset, wavelength=559, *, msi_wavelengths=None):
         """Use the Rrs cube and 2-D geolocation from read_emit_l2w."""
         scene = cls.__new__(cls)
         scene.dataset = dataset
@@ -95,11 +145,16 @@ class _Scene:
         if not data.sizes["wavelength"]:
             raise ValueError("No native Rrs bands between 400 and 900 nm.")
         scene.wavelengths = data.wavelength.values
-        green = data.sel(wavelength=559, method="nearest")
-        preview = data.sel(wavelength=wavelength, method="nearest")
-        scene.preview_nm = float(preview.wavelength)
-        scene.green = green.values
-        scene.preview = preview.values
+        if msi_wavelengths is None:
+            green = data.sel(wavelength=559, method="nearest")
+            preview = data.sel(wavelength=wavelength, method="nearest")
+            scene.preview_nm = float(preview.wavelength)
+            scene.green = green.values
+            scene.preview = preview.values
+        else:
+            scene._set_msi_bands(
+                msi_wavelengths, lambda i: data.isel(wavelength=i).values
+            )
         scene._index_pixels()
         return scene
 
@@ -148,7 +203,6 @@ class _Scene:
         vmin=None,
         vmax=None,
         *,
-        rgb_wavelengths=None,
         use_background=True,
     ):
         if not np.isfinite(max_distance_m) or max_distance_m <= 0:
@@ -171,20 +225,11 @@ class _Scene:
         d, index = self.tree.query(_xyz(yy.ravel(), xx.ravel()), workers=-1)
         pixels = self.flat[index].reshape(xx.shape)
         in_scene = d.reshape(xx.shape) * _EARTH_RADIUS_M <= max_distance_m
-        if rgb_wavelengths is not None:
-            idx = [int(np.abs(self.wavelengths - w).argmin()) for w in rgb_wavelengths]
-            if len(set(idx)) != 3:
-                raise ValueError("Choose three distinct native Rrs bands for RGB.")
-            self.rgb_nm = tuple(float(self.wavelengths[i]) for i in idx)
-            if hasattr(self, "dataset"):
-                cube = self.dataset.Rrs.transpose(*self.dataset.lat.dims, "wavelength")
-                bands = [cube.sel(wavelength=w).values for w in self.rgb_nm]
-            else:
-                Dataset = netcdf4_dataset()
-                with Dataset(self.path) as ds:
-                    bands = [_float_array(ds[self.variables[i]][:]) for i in idx]
-            colors = np.stack([band.ravel()[pixels] for band in bands], axis=-1)
-            valid = self.valid.ravel()[pixels] & in_scene & np.isfinite(colors).all(-1)
+        if hasattr(self, "rgb_bands"):
+            colors = np.stack(
+                [band.ravel()[pixels] for band in self.rgb_bands], axis=-1
+            )
+            valid = self.valid.ravel()[pixels] & in_scene
             if not valid.any():
                 raise ValueError("No pixels with valid Rrs in all three RGB bands.")
             low, high = 0.0 if vmin is None else vmin, 0.02 if vmax is None else vmax
