@@ -75,6 +75,7 @@
   let spectra = [];
   let pendingStyleHandler = null;
   let resizeAttached = false;
+  let fullscreenHandler = null;
   let session = { tiles: 0, points: 0 };
   let readyStatusText = "";
 
@@ -1194,6 +1195,11 @@
       window.removeEventListener("resize", drawChart);
       resizeAttached = false;
     }
+    if (fullscreenHandler) {
+      document.removeEventListener("fullscreenchange", fullscreenHandler);
+      document.removeEventListener("webkitfullscreenchange", fullscreenHandler);
+      fullscreenHandler = null;
+    }
     if (map && pendingStyleHandler) {
       map.off("style.load", pendingStyleHandler);
       pendingStyleHandler = null;
@@ -1220,14 +1226,24 @@
       if (initGen !== generation) return;
       registerProtocol(maplibregl);
 
+      const mapWrap = root.querySelector(".hcp-map-wrap");
       map = new maplibregl.Map({
         container: "hcp-map",
         style: BASEMAPS.dark,
         center: [-90.0, 29.32],
         zoom: 9,
       });
+      map.addControl(
+        new maplibregl.FullscreenControl(mapWrap ? { container: mapWrap } : {}),
+        "top-right",
+      );
       map.addControl(new maplibregl.NavigationControl(), "top-right");
       map.addControl(new maplibregl.ScaleControl(), "bottom-right");
+      fullscreenHandler = () => {
+        if (map) map.resize();
+      };
+      document.addEventListener("fullscreenchange", fullscreenHandler);
+      document.addEventListener("webkitfullscreenchange", fullscreenHandler);
 
       map.on("click", (e) => {
         void samplePointAt(e.lngLat.lng, e.lngLat.lat);
