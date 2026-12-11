@@ -75,8 +75,7 @@
   let spectra = [];
   let pendingStyleHandler = null;
   let resizeAttached = false;
-  let activeTileLoads = 0;
-  let activePointLoads = 0;
+  let session = { tiles: 0, points: 0 };
   let readyStatusText = "";
 
   const $ = (id) => document.getElementById(id);
@@ -91,13 +90,18 @@
     }
   }
 
-  function updateActivityStatus() {
-    if (activePointLoads > 0) return;
+  function updateActivityStatus(s = session) {
+    if (s !== session || s.points > 0) return;
     const el = $("hcp-status");
     if (!el || el.classList.contains("hcp-error")) return;
-    if (activeTileLoads > 0 && currentScene && currentScene.kind === "direct-cog") {
-      el.textContent = `Loading tiles (${activeTileLoads} in flight)...`;
-    } else if (readyStatusText) {
+    const cur = el.textContent || "";
+    const isTileMsg = cur.startsWith("Loading tiles (");
+    const isReadyMsg = !!readyStatusText && cur === readyStatusText;
+    if (s.tiles > 0 && currentScene && currentScene.kind === "direct-cog") {
+      if (isReadyMsg || isTileMsg) {
+        el.textContent = `Loading tiles (${s.tiles} in flight)...`;
+      }
+    } else if (isTileMsg && readyStatusText) {
       el.textContent = readyStatusText;
     }
   }
@@ -179,8 +183,9 @@
         return { data: TRANSPARENT_PNG };
       }
       const signal = abortController ? abortController.signal : undefined;
-      activeTileLoads += 1;
-      updateActivityStatus();
+      const s = session;
+      s.tiles += 1;
+      updateActivityStatus(s);
       try {
         const renderOpts = signal ? { ...protocolState.render, signal } : protocolState.render;
         const png = await protocolState.cogSource.renderTilePNG(z, x, y, renderOpts);
@@ -191,8 +196,8 @@
         }
         return { data: TRANSPARENT_PNG };
       } finally {
-        activeTileLoads = Math.max(0, activeTileLoads - 1);
-        updateActivityStatus();
+        s.tiles = Math.max(0, s.tiles - 1);
+        updateActivityStatus(s);
       }
     });
     protocolRegistered = true;
@@ -259,7 +264,7 @@
     if (protocolState.cogSource && typeof protocolState.cogSource.info === "function") {
       try {
         const mz = Number(protocolState.cogSource.info().maxzoom);
-        if (Number.isInteger(mz) && mz >= 1 && mz <= 22) sourceMaxZoom = mz;
+        if (Number.isInteger(mz) && mz >= 0 && mz <= 22) sourceMaxZoom = mz;
       } catch {
         // leave default maxzoom
       }
@@ -888,8 +893,10 @@
           xUnit = "Band Index";
         }
       } else if (currentScene.kind === "direct-cog") {
-        activePointLoads += 1;
-        setStatus(`Extracting spectrum at (${lat.toFixed(4)}, ${lng.toFixed(4)})...`, false);
+        const s = session;
+        s.points += 1;
+        const extractMsg = `Extracting spectrum at (${lat.toFixed(4)}, ${lng.toFixed(4)})...`;
+        setStatus(extractMsg, false);
         if (map && typeof map.getCanvas === "function") {
           map.getCanvas().style.cursor = "wait";
         }
@@ -897,23 +904,28 @@
         try {
           res = await currentScene.cogSource.point(lng, lat);
         } finally {
-          activePointLoads = Math.max(0, activePointLoads - 1);
-          if (activePointLoads === 0 && map && typeof map.getCanvas === "function") {
+          s.points = Math.max(0, s.points - 1);
+          if (s === session && s.points === 0 && map && typeof map.getCanvas === "function") {
             map.getCanvas().style.cursor = "";
           }
         }
-        if (gen !== generation || epoch !== spectraEpoch || !currentScene) {
-          updateActivityStatus();
+        if (gen !== generation || epoch !== spectraEpoch || !currentScene || s !== session) {
+          if (s === session && s.points === 0 && $("hcp-status") && $("hcp-status").textContent === extractMsg) {
+            if (readyStatusText) setStatus(readyStatusText, false);
+            updateActivityStatus(s);
+          }
           return;
         }
         if (!res || res.outside) {
           setStatus(`Clicked (${lat.toFixed(4)}, ${lng.toFixed(4)}) is outside raster bounds.`, false);
           return;
         }
-        const nodata = currentScene.info ? currentScene.info.nodata : null;
-        const hasNodata = typeof nodata === "number" && Number.isFinite(nodata);
+        const rawNodata = currentScene.info ? currentScene.info.nodata : null;
+        const hasNodata = typeof rawNodata === "number" && Number.isFinite(rawNodata);
+        const isFloat32 = currentScene.info && currentScene.info.dtype === "float32";
+        const nodata = hasNodata && isFloat32 ? Math.fround(rawNodata) : rawNodata;
         yValues = Array.from(res.values || [], (v) =>
-          hasNodata && v === nodata ? NaN : v,
+          hasNodata && (isFloat32 ? Math.fround(v) : v) === nodata ? NaN : v,
         );
         if (!yValues.some((v) => Number.isFinite(v))) {
           setStatus(`Clicked (${lat.toFixed(4)}, ${lng.toFixed(4)}) is nodata.`, false);
@@ -921,7 +933,10 @@
         }
         xValues = yValues.map((_, i) => i + 1);
         xUnit = "Band Index";
-        updateActivityStatus();
+        if (s.points === 0 && $("hcp-status") && $("hcp-status").textContent === extractMsg && readyStatusText) {
+          setStatus(readyStatusText, false);
+          updateActivityStatus(s);
+        }
       }
     } catch (e) {
       if (gen === generation && epoch === spectraEpoch) {
@@ -1171,8 +1186,7 @@
   function teardown() {
     generation += 1;
     renderGeneration += 1;
-    activeTileLoads = 0;
-    activePointLoads = 0;
+    session = { tiles: 0, points: 0 };
     releaseScene();
     if (resizeAttached) {
       window.removeEventListener("resize", drawChart);
@@ -1197,6 +1211,7 @@
     if (root.dataset.ready) return;
     root.dataset.ready = "1";
     const initGen = ++generation;
+    session = { tiles: 0, points: 0 };
 
     try {
       maplibregl = await loadMapLibre();

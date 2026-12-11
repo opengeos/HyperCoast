@@ -61,6 +61,6 @@ node scripts/test_pyodide.mjs path/to/terrio-pyemscripten.whl path/to/hypercoast
     --compress DEFLATE --tile-size 256 \
     --co INTERLEAVE=BAND --co PREDICTOR=3
   ```
-  Band interleaving lets `cog-tiler-wasm` fetch only the 1 or 3 displayed bands per tile instead of downloading all bands at once, dramatically speeding up zooming and spectral point queries. (Use `--co PREDICTOR=3` for floating-point data and `--co PREDICTOR=2` for integer data.)
+  Band interleaving lets `cog-tiler-wasm` fetch only the 1 or 3 displayed bands for map rendering and zooming instead of downloading all bands at once, while `256x256` tiles with `DEFLATE` + `PREDICTOR=3` keep per-tile payloads small for full-spectrum point queries too. (Use `--co PREDICTOR=3` for floating-point data and `--co PREDICTOR=2` for integer data.)
 - **32-bit WASM memory ceiling**: Pyodide has a ~2 to 4 GB address space, so keep browser scenes modest or spatially/spectrally subsetted.
 - **Desktop-only features**: PyTorch water-quality models (`chla`, `moe_vae`), `earthaccess` interactive login flows, and `run_acolite` (subprocess) remain desktop/server-only.

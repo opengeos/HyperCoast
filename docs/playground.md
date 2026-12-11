@@ -165,4 +165,4 @@ Explore, visualize, and extract spectral signatures from hyperspectral and multi
       --co INTERLEAVE=BAND --co PREDICTOR=3
     ```
 
-    Pixel-interleaved (`INTERLEAVE=PIXEL`) COGs pack all bands into every tile, so rendering a 3-band RGB composite or zooming in downloads every spectral band (often 20+ MB per tile). Band-interleaved (`INTERLEAVE=BAND`) COGs store each band in its own tile, cutting HTTP range reads by 10x to 100x so zooming and click-to-plot spectral extraction respond in milliseconds. Omit `--co PREDICTOR=3` for integer rasters (or use `--co PREDICTOR=2`).
+    Pixel-interleaved (`INTERLEAVE=PIXEL`) COGs pack all bands into every tile, so rendering a 3-band RGB composite or zooming in downloads every spectral band (often 20+ MB per tile). Band-interleaved (`INTERLEAVE=BAND`) COGs store each band in its own smaller `256x256` tile, cutting transferred bytes per rendered tile by 10x to 100x so map rendering and zooming stay responsive; full-spectrum point clicks read all bands across those smaller compressed tiles instead of inflating huge pixel-interleaved blocks. Omit `--co PREDICTOR=3` for integer rasters (or use `--co PREDICTOR=2`).
