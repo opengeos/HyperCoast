@@ -239,9 +239,21 @@ def download_msi(
 def read_msi_l2w(filepath, wavelengths=None, **kwargs):
     """Read native Rrs (sr^-1) from an ACOLITE Sentinel-2 L2W NetCDF.
 
-    Return a Dataset with a wavelength axis (nm) and 2-D lat/lon. Set
-    wavelengths to select available bands and method="nearest" to select
-    the nearest nominal bands. Other keywords configure the NetCDF reader.
+    Args:
+        filepath (str or Path): Path to an ACOLITE MSI L2W NetCDF file.
+        wavelengths (list, optional): Wavelengths in nm to select. Pass
+            ``method="nearest"`` to select the nearest nominal bands instead
+            of exact matches. Defaults to all available Rrs bands.
+        **kwargs: Other options passed to ``read_emit_l2w``, such as
+            ``method``, ``backend`` and ``chunks``.
+
+    Returns:
+        xarray.Dataset: Dataset with an ``Rrs`` variable on a ``wavelength``
+        axis (nm) and 2-D ``lat``/``lon`` coordinates on the native grid.
+
+    Raises:
+        ValueError: If the file holds no Rrs bands or a requested
+            wavelength is unavailable.
     """
     from .emit import read_emit_l2w
 
@@ -251,10 +263,24 @@ def read_msi_l2w(filepath, wavelengths=None, **kwargs):
 def extract_msi_l2w(dataset, latitude, longitude, **kwargs):
     """Extract native Sentinel-2 L2W Rrs at the nearest geolocated pixel.
 
-    Pass a Dataset from read_msi_l2w or an ACOLITE L2W path. Set
-    return_plot=True for a wavelength plot; extra options include xlim,
-    figsize, max_distance_m (default 130), and the NetCDF backend for paths.
     Missing reflectance is not replaced or interpolated.
+
+    Args:
+        dataset (xarray.Dataset or str): Dataset from ``read_msi_l2w`` or a
+            path to an ACOLITE MSI L2W NetCDF file.
+        latitude (float): Latitude of the point in decimal degrees.
+        longitude (float): Longitude of the point in decimal degrees.
+        **kwargs: Other options passed to ``extract_emit_l2w``, such as
+            ``return_plot``, ``xlim``, ``figsize``, ``max_distance_m``
+            (default 130) and ``backend`` for paths.
+
+    Returns:
+        xarray.DataArray: The native Rrs spectrum (sr^-1) at the nearest
+        pixel, or xarray's plot result when ``return_plot=True``.
+
+    Raises:
+        ValueError: If the coordinates are invalid, geolocation is missing,
+            or no pixel center lies within ``max_distance_m``.
     """
     from .emit import extract_emit_l2w
 

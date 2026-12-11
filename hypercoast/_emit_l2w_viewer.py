@@ -52,6 +52,7 @@ class _Scene:
             waves, self.variables = zip(*sorted(bands))
             self.wavelengths = np.asarray(waves)
             if msi_wavelengths is None:
+                self.mode = "emit"
                 self.green_nm, green = min(bands, key=lambda band: abs(band[0] - 559))
                 self.green = _float_array(ds[green][:])
                 self.preview_nm, preview = rrs_preview_band(ds, wavelength)
@@ -89,17 +90,28 @@ class _Scene:
         if len(set(idx)) != len(idx):
             raise ValueError("Choose three distinct native Rrs bands for RGB.")
         if len(idx) == 3:
+            self.mode = "msi_rgb"
             self.rgb_nm = tuple(float(self.wavelengths[i]) for i in idx)
             self.rgb_bands = tuple(read_band(i) for i in idx)
         else:
+            self.mode = "msi_band"
             self.preview_nm = float(self.wavelengths[idx[0]])
             self.preview = read_band(idx[0])
 
     def _index_pixels(self):
-        rgb_bands = getattr(self, "rgb_bands", None)
-        if rgb_bands is not None:
-            fields = rgb_bands
-        elif hasattr(self, "green"):
+        """Validate the native grid and index geolocated pixels for clicks.
+
+        The scene mode decides which bands define a valid pixel: ``"emit"``
+        uses positive green-band Rrs, ``"msi_band"`` positive Rrs in the
+        displayed band, and ``"msi_rgb"`` finite Rrs in all three RGB bands.
+        Negative Rrs is kept in RGB mode, where it draws as black.
+
+        Raises:
+            ValueError: If the grids do not match or no pixel is valid.
+        """
+        if self.mode == "msi_rgb":
+            fields = self.rgb_bands
+        elif self.mode == "emit":
             fields = (self.green, self.preview)
         else:
             fields = (self.preview,)
@@ -110,12 +122,12 @@ class _Scene:
         ):
             raise ValueError("Expected 2-D lat, lon, and Rrs on the same native grid.")
         self.geo = np.isfinite(self.lat) & np.isfinite(self.lon) & (abs(self.lat) <= 90)
-        if rgb_bands is not None:
+        if self.mode == "msi_rgb":
             self.valid = self.geo.copy()
-            for band in rgb_bands:
+            for band in self.rgb_bands:
                 self.valid &= np.isfinite(band)
             message = "No pixels with valid Rrs in all three RGB bands."
-        elif hasattr(self, "green"):
+        elif self.mode == "emit":
             self.valid = self.geo & np.isfinite(self.green) & (self.green > 0)
             message = "No pixels with positive finite green-band Rrs."
         else:
@@ -130,7 +142,22 @@ class _Scene:
 
     @classmethod
     def from_dataset(cls, dataset, wavelength=559, *, msi_wavelengths=None):
-        """Use the Rrs cube and 2-D geolocation from read_emit_l2w."""
+        """Build a scene from a Dataset returned by an ACOLITE L2W reader.
+
+        Args:
+            dataset (xarray.Dataset): Output of ``read_emit_l2w`` or
+                ``read_msi_l2w`` with an ``Rrs`` cube and 2-D ``lat``/``lon``.
+            wavelength (float): Preview wavelength in nm for EMIT scenes.
+            msi_wavelengths (array-like, optional): One wavelength or three
+                RGB wavelengths in nm for Sentinel-2 MSI scenes.
+
+        Returns:
+            _Scene: The scene, indexed for spectral clicks.
+
+        Raises:
+            ValueError: If no Rrs band lies in 400-900 nm or a requested MSI
+                band is unavailable.
+        """
         scene = cls.__new__(cls)
         scene.dataset = dataset
         scene.path = dataset.encoding.get("source")
@@ -146,6 +173,7 @@ class _Scene:
             raise ValueError("No native Rrs bands between 400 and 900 nm.")
         scene.wavelengths = data.wavelength.values
         if msi_wavelengths is None:
+            scene.mode = "emit"
             green = data.sel(wavelength=559, method="nearest")
             preview = data.sel(wavelength=wavelength, method="nearest")
             scene.preview_nm = float(preview.wavelength)
@@ -225,7 +253,7 @@ class _Scene:
         d, index = self.tree.query(_xyz(yy.ravel(), xx.ravel()), workers=-1)
         pixels = self.flat[index].reshape(xx.shape)
         in_scene = d.reshape(xx.shape) * _EARTH_RADIUS_M <= max_distance_m
-        if hasattr(self, "rgb_bands"):
+        if self.mode == "msi_rgb":
             colors = np.stack(
                 [band.ravel()[pixels] for band in self.rgb_bands], axis=-1
             )
