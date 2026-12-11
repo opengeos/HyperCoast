@@ -895,8 +895,7 @@
       } else if (currentScene.kind === "direct-cog") {
         const s = session;
         s.points += 1;
-        const extractMsg = `Extracting spectrum at (${lat.toFixed(4)}, ${lng.toFixed(4)})...`;
-        setStatus(extractMsg, false);
+        setStatus(`Extracting spectrum at (${lat.toFixed(4)}, ${lng.toFixed(4)})...`, false);
         if (map && typeof map.getCanvas === "function") {
           map.getCanvas().style.cursor = "wait";
         }
@@ -905,15 +904,22 @@
           res = await currentScene.cogSource.point(lng, lat);
         } finally {
           s.points = Math.max(0, s.points - 1);
-          if (s === session && s.points === 0 && map && typeof map.getCanvas === "function") {
-            map.getCanvas().style.cursor = "";
+          if (s === session && s.points === 0) {
+            if (map && typeof map.getCanvas === "function") {
+              map.getCanvas().style.cursor = "";
+            }
+            const el = $("hcp-status");
+            if (
+              el &&
+              (el.textContent || "").startsWith("Extracting spectrum at (") &&
+              readyStatusText
+            ) {
+              setStatus(readyStatusText, false);
+              updateActivityStatus(s);
+            }
           }
         }
         if (gen !== generation || epoch !== spectraEpoch || !currentScene || s !== session) {
-          if (s === session && s.points === 0 && $("hcp-status") && $("hcp-status").textContent === extractMsg) {
-            if (readyStatusText) setStatus(readyStatusText, false);
-            updateActivityStatus(s);
-          }
           return;
         }
         if (!res || res.outside) {
@@ -933,10 +939,6 @@
         }
         xValues = yValues.map((_, i) => i + 1);
         xUnit = "Band Index";
-        if (s.points === 0 && $("hcp-status") && $("hcp-status").textContent === extractMsg && readyStatusText) {
-          setStatus(readyStatusText, false);
-          updateActivityStatus(s);
-        }
       }
     } catch (e) {
       if (gen === generation && epoch === spectraEpoch) {
