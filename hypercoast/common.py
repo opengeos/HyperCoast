@@ -646,6 +646,7 @@ def convert_coords(
     src_crs = format_crs(from_epsg) or str(from_epsg)
     dst_crs = format_crs(to_epsg) or str(to_epsg)
 
+    terrio_err: Optional[Exception] = None
     if has_terrio():
         try:
             import terrio
@@ -654,10 +655,15 @@ def convert_coords(
             lats = [float(lat) for lat, _ in coords]
             xs, ys = terrio.transform_points(lons, lats, src_crs, dst_crs)
             return [(float(x), float(y)) for x, y in zip(xs, ys)]
-        except Exception:
-            pass
+        except Exception as exc:
+            terrio_err = exc
 
-    import pyproj
+    try:
+        import pyproj
+    except ImportError:
+        if terrio_err is not None:
+            raise terrio_err
+        raise
 
     # Define the coordinate transformation
     transformer = pyproj.Transformer.from_crs(from_epsg, to_epsg, always_xy=True)

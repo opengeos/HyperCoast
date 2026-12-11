@@ -401,6 +401,7 @@ def _grid_latlon_terrio(filepath, y_size, x_size):
     y = np.linspace(top - y_res / 2, bottom + y_res / 2, y_size)
     x2d, y2d = np.meshgrid(x, y)
 
+    terrio_err = None
     try:
         import terrio
 
@@ -408,12 +409,16 @@ def _grid_latlon_terrio(filepath, y_size, x_size):
             x2d.ravel(), y2d.ravel(), f"EPSG:{epsg}", "EPSG:4326"
         )
         return lat_flat.reshape(x2d.shape), lon_flat.reshape(x2d.shape)
-    except Exception:
+    except ImportError:
         pass
+    except Exception as exc:
+        terrio_err = exc
 
     try:
         from pyproj import Transformer
     except ImportError as exc:
+        if terrio_err is not None:
+            raise terrio_err from exc
         raise ImportError(
             "Reading orthorectified Tanager GRID products requires terrio or pyproj. "
             "Install terrio, pyproj, or geopandas to generate latitude/longitude coordinates."
@@ -459,6 +464,7 @@ def _grid_latlon(h5_file, layout):
     y = np.linspace(top - y_res / 2, bottom + y_res / 2, y_size)
     x2d, y2d = np.meshgrid(x, y)
 
+    terrio_err = None
     try:
         import terrio
 
@@ -466,12 +472,16 @@ def _grid_latlon(h5_file, layout):
             x2d.ravel(), y2d.ravel(), f"EPSG:{epsg}", "EPSG:4326"
         )
         return lat_flat.reshape(x2d.shape), lon_flat.reshape(x2d.shape)
-    except Exception:
+    except ImportError:
         pass
+    except Exception as exc:
+        terrio_err = exc
 
     try:
         from pyproj import Transformer
     except ImportError as exc:
+        if terrio_err is not None:
+            raise terrio_err from exc
         raise ImportError(
             "Reading orthorectified Tanager GRID products requires terrio or pyproj. "
             "Install terrio, pyproj, or geopandas to generate latitude/longitude coordinates."

@@ -38,7 +38,7 @@ jobs:
               run: |
                   mkdir -p /tmp/wasm_wheels /tmp/wasm_fixtures
                   uv build --wheel --out-dir /tmp/wasm_wheels
-                  gh release download --repo opengeos/terrio --pattern '*pyemscripten*' --dir /tmp/wasm_wheels --clobber
+                  gh release download v0.13.1 --repo opengeos/terrio --pattern '*pyemscripten*' --dir /tmp/wasm_wheels --clobber
                   uv venv --seed --python 3.13 /tmp/fixture_venv
                   /tmp/fixture_venv/bin/pip download --no-deps --dest /tmp/wasm_wheels "anymap-ts>=0.18.0"
                   uv pip install --python /tmp/fixture_venv/bin/python affine h5py netCDF4 numpy pandas pytest scipy terrio xarray

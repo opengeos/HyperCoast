@@ -67,7 +67,7 @@ jobs:
               run: |
                   mkdir -p lite/wheels
                   uv build --wheel --out-dir lite/wheels
-                  gh release download --repo opengeos/terrio --pattern '*pyemscripten*' --dir lite/wheels --clobber
+                  gh release download v0.13.1 --repo opengeos/terrio --pattern '*pyemscripten*' --dir lite/wheels --clobber
                   uv python install 3.12
                   uv venv --seed --python 3.12 lite/.venv
                   lite/.venv/bin/pip download --no-deps --dest lite/wheels "anymap-ts>=0.18.0"
