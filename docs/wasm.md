@@ -1,5 +1,7 @@
 # Browser & WebAssembly (Pyodide / JupyterLite)
 
+[![JupyterLite](https://jupyterlite.readthedocs.io/en/latest/_static/badge.svg)](https://hypercoast.org/lite/)
+
 HyperCoast can run entirely inside a web browser using WebAssembly (Pyodide / JupyterLite) with no backend server, combining three pure-WASM components:
 
 1. **[`terrio`](https://github.com/opengeos/terrio)** (Rust compiled to Pyodide WASM) for reading hyperspectral NetCDF-4, HDF5, Zarr, ENVI, and GeoTIFF scenes and writing in-memory Cloud Optimized GeoTIFF (COG) bytes.
