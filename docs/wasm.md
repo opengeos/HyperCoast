@@ -1,10 +1,17 @@
 # Browser & WebAssembly (Pyodide / JupyterLite)
 
+[![JupyterLite](https://jupyterlite.readthedocs.io/en/latest/_static/badge.svg)](https://hypercoast.org/lite/)
+
 HyperCoast can run entirely inside a web browser using WebAssembly (Pyodide / JupyterLite) with no backend server, combining three pure-WASM components:
 
 1. **[`terrio`](https://github.com/opengeos/terrio)** (Rust compiled to Pyodide WASM) for reading hyperspectral NetCDF-4, HDF5, Zarr, ENVI, and GeoTIFF scenes and writing in-memory Cloud Optimized GeoTIFF (COG) bytes.
 2. **[`anymap-ts`](https://github.com/opengeos/anymap-ts)** (pure-Python `anywidget` + MapLibre GL JS) for interactive browser maps.
 3. **[`cog-tiler-wasm`](https://www.npmjs.com/package/cog-tiler-wasm)** wired through `anymap-ts` for serverless, client-side XYZ raster tiling (replacing `localtileserver`).
+
+Try it directly in your browser:
+
+- **[HyperCoast Playground](playground.md)**: zero-code interactive viewer (`terrio-js` + `cog-tiler-wasm`) for local files and remote COGs.
+- **[HyperCoast JupyterLite](https://hypercoast.org/lite/)**: full Python-in-the-browser notebooks (`quickstart.ipynb` and `pace_remote.ipynb`) running `hypercoast`, `terrio`, and `anymap-ts` in Pyodide.
 
 ## Quick Usage
 
@@ -43,6 +50,9 @@ Because PyPI does not accept `pyemscripten` wheels, host `terrio`'s Pyodide whee
 pip install -r lite/requirements.txt
 # Place terrio-*pyemscripten*.whl, hypercoast-*.whl, and anymap_ts-*.whl in lite/wheels/
 cd lite && jupyter lite build
+# Verify the built notebooks headlessly in Chromium
+python -m playwright install chromium
+python ../scripts/test_jupyterlite.py ../site/lite
 ```
 
 ## Running the Pyodide Smoke Test Locally

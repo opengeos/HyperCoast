@@ -13,6 +13,7 @@ extra_javascript = ["javascripts/playground.js"]
 nav = [
   { "Home" = "index.md" },
   { "Playground" = "playground.md" },
+  { "JupyterLite" = "https://hypercoast.org/lite/" },
   { "Installation" = "installation.md" },
   { "Usage" = "usage.md" },
   { "Browser & WASM" = "wasm.md" },

@@ -61,6 +61,24 @@ jobs:
                   .venv/bin/python scripts/convert_notebooks.py
                   .venv/bin/zensical build
 
+            - name: Build JupyterLite site
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  mkdir -p lite/wheels
+                  uv build --wheel --out-dir lite/wheels
+                  gh release download v0.13.1 --repo opengeos/terrio --pattern '*pyemscripten*' --dir lite/wheels --clobber
+                  uv python install 3.12
+                  uv venv --seed --python 3.12 lite/.venv
+                  lite/.venv/bin/pip download --no-deps --dest lite/wheels "anymap-ts>=0.18.0"
+                  uv pip install --python lite/.venv/bin/python -r lite/requirements.txt
+                  (cd lite && .venv/bin/jupyter lite build)
+
+            - name: Test JupyterLite notebooks in Chromium
+              run: |
+                  lite/.venv/bin/playwright install --with-deps chromium
+                  lite/.venv/bin/python scripts/test_jupyterlite.py site/lite
+
             - name: Deploy to GitHub Pages
               uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4
               with:
