@@ -151,8 +151,15 @@ def open_geotiff_annotator(
                     "Another process created the output; call again to reuse it."
                 ) from None
             except OSError:
-                # The file system has no hard links; fall back to os.replace.
-                os.replace(tmp, page)
+                # No hard links here: create the page exclusively instead, and
+                # remove it again if the write fails part-way.
+                with page.open("x", encoding="utf-8") as stream:
+                    try:
+                        stream.write(html)
+                    except BaseException:
+                        stream.close()
+                        page.unlink(missing_ok=True)
+                        raise
     finally:
         Path(tmp).unlink(missing_ok=True)
     if open_browser:

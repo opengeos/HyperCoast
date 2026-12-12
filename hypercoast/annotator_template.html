@@ -42,7 +42,7 @@ function addClass(name,code,choose=false){
  if(choose)selectClass(key);
  return key;
 }
-try{for(const [name,code] of JSON.parse(localStorage.getItem(customKey)||'[]'))try{addClass(name,code)}catch{}}catch{}
+try{const stored=JSON.parse(localStorage.getItem(customKey)||'[]');if(Array.isArray(stored))for(const entry of stored)try{const [name,code]=entry;addClass(name,code)}catch{}}catch{}
 labels=Array.isArray(labels)?labels.filter(a=>a&&cls[a.type]):[];
 $('addClass').onclick=()=>{
  if(points.length){setMsg('Finish or cancel the current polygon first.');return;}

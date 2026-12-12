@@ -117,3 +117,31 @@ def test_concurrent_creation_not_replaced(tmp_path):
             hypercoast.open_geotiff_annotator(source, output=output, open_browser=False)
     assert output.read_text(encoding="utf-8") == "someone else's page"
     assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_race_without_hard_links(tmp_path):
+    from hypercoast import _make_annotator
+
+    source = _raster(tmp_path / "scene.tif")
+    output = tmp_path / "page.html"
+    real = _make_annotator.render_annotator
+
+    def render_and_race(*args, **kwargs):
+        output.write_text("someone else's page", encoding="utf-8")
+        return real(*args, **kwargs)
+
+    with (
+        patch.object(_make_annotator, "render_annotator", render_and_race),
+        patch("hypercoast.annotation.os.link", side_effect=PermissionError),
+        pytest.raises(FileExistsError),
+    ):
+        hypercoast.open_geotiff_annotator(source, output=output, open_browser=False)
+    assert output.read_text(encoding="utf-8") == "someone else's page"
+
+
+def test_no_hard_links_still_publishes(tmp_path):
+    source = _raster(tmp_path / "scene.tif")
+    with patch("hypercoast.annotation.os.link", side_effect=PermissionError):
+        page = hypercoast.open_geotiff_annotator(source, open_browser=False)
+    assert page.read_text(encoding="utf-8").rstrip().endswith("</html>")
+    assert not list(tmp_path.glob("*.tmp"))

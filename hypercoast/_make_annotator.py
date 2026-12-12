@@ -76,7 +76,8 @@ def geogrid(crs, affine, width, height):
                 )
             )
         error = max(errors)
-        if math.isfinite(error) and error < 0.15:
+        # max() can skip a NaN depending on order, so check every error.
+        if all(math.isfinite(e) for e in errors) and error < 0.15:
             return cells, grid, error
     raise ValueError(
         "This image is too wide or crosses the dateline; crop it to a local area first."
