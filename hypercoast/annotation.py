@@ -37,6 +37,9 @@ def open_geotiff_annotator(
 ):
     """Open a local GeoTIFF editor that exports WGS84 GeoJSON polygons.
 
+    The display uses a stretched RGB preview; coordinates are computed from
+    the source raster grid and CRS. Install hypercoast[legacy] to enable this.
+
     Args:
         image: Path to a georeferenced GeoTIFF. The source raster is not changed.
         rgb_bands: Optional one-based red, green, and blue band indexes.
@@ -49,8 +52,13 @@ def open_geotiff_annotator(
     Returns:
         pathlib.Path: The local, self-contained HTML file. No data are uploaded.
 
-    The display uses a stretched RGB preview; coordinates are computed from
-    the source raster grid and CRS. Install hypercoast[legacy] to enable this.
+    Raises:
+        ImportError: If rasterio or Pillow is not installed.
+        FileNotFoundError: If ``image`` does not exist.
+        ValueError: If the image is not a georeferenced GeoTIFF, or the band
+            indexes, date or output path are invalid.
+        FileExistsError: If ``output`` already holds a page built from other
+            inputs and ``overwrite`` is False.
     """
     try:
         import rasterio
@@ -60,7 +68,7 @@ def open_geotiff_annotator(
             "Install hypercoast[legacy] to open the GeoTIFF annotator."
         ) from error
 
-    from . import __version__
+    from . import __version__, _make_annotator
     from ._make_annotator import TEMPLATE, render_annotator
 
     image = Path(image).expanduser().resolve(strict=True)
@@ -84,7 +92,10 @@ def open_geotiff_annotator(
             ):
                 raise ValueError("Specify three valid, one-based RGB band indexes.")
     stat = image.stat()
-    template = sha256(TEMPLATE.read_bytes()).hexdigest()
+    # Hash the template and the renderer so code changes invalidate cached pages.
+    template = sha256(
+        TEMPLATE.read_bytes() + Path(_make_annotator.__file__).read_bytes()
+    ).hexdigest()
     key = repr(
         (
             image,
@@ -102,6 +113,8 @@ def open_geotiff_annotator(
     if page.suffix.lower() != ".html":
         raise ValueError("Choose a separate .html output.")
     marker = f"<!-- hypercoast-annotator:{fingerprint} -->"
+    # Replace an existing file only if asked to, or if it is our own truncated page.
+    replace = overwrite
     if page.exists() and not overwrite:
         with page.open(encoding="utf-8", errors="replace") as previous:
             text = previous.read()
@@ -114,6 +127,7 @@ def open_geotiff_annotator(
             if open_browser:
                 webbrowser.open(page.as_uri(), new=2)
             return page
+        replace = True
     html = render_annotator(
         image, bands=rgb_bands, scene_date=scene_date, fingerprint=fingerprint
     )
@@ -125,10 +139,22 @@ def open_geotiff_annotator(
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             stream.write(html)
-        os.replace(tmp, page)
-    except BaseException:
+        if replace:
+            os.replace(tmp, page)
+        else:
+            # Publish without replacing a page another caller created
+            # meanwhile: hard-linking fails if the path already exists.
+            try:
+                os.link(tmp, page)
+            except FileExistsError:
+                raise FileExistsError(
+                    "Another process created the output; call again to reuse it."
+                ) from None
+            except OSError:
+                # The file system has no hard links; fall back to os.replace.
+                os.replace(tmp, page)
+    finally:
         Path(tmp).unlink(missing_ok=True)
-        raise
     if open_browser:
         webbrowser.open(page.as_uri(), new=2)
     return page

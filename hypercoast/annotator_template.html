@@ -42,7 +42,8 @@ function addClass(name,code,choose=false){
  if(choose)selectClass(key);
  return key;
 }
-try{for(const [name,code] of JSON.parse(localStorage.getItem(customKey)||'[]'))addClass(name,code)}catch{}
+try{for(const [name,code] of JSON.parse(localStorage.getItem(customKey)||'[]'))try{addClass(name,code)}catch{}}catch{}
+labels=Array.isArray(labels)?labels.filter(a=>a&&cls[a.type]):[];
 $('addClass').onclick=()=>{
  if(points.length){setMsg('Finish or cancel the current polygon first.');return;}
  try{addClass($('newClass').value,undefined,true);$('newClass').value='';setMsg('Class ready. Draw a polygon to label it.')}
@@ -92,10 +93,12 @@ for(const m of ['draw','pan'])$(m).onclick=()=>{mode=m;for(const k of ['draw','p
 $('date').onchange=()=>{if(points.length){$('date').value=date;setMsg('Finish or cancel the current polygon before switching images.');return}date=$('date').value;R=D[date];fit();refresh();setMsg('Image changed.')};
 $('fit').onclick=fit;$('plus').onclick=()=>zoom(1.55);$('minus').onclick=()=>zoom(1/1.55);$('finish').onclick=finish;$('undo').onclick=()=>{points.pop();refresh();setMsg('Vertex removed.')};$('cancel').onclick=()=>{points=[];refresh();setMsg('Draft polygon canceled.')};$('save').onclick=save;$('load').onclick=()=>$('file').click();
 $('file').onchange=async()=>{
- // Stage new classes so a rejected file leaves no classes behind.
- const before=new Set(Object.keys(cls));
+ let before=null;
  try{
-  const data=JSON.parse(await $('file').files[0].text());
+  const text=await $('file').files[0].text();
+  // Snapshot after the read, so classes the user adds meanwhile survive a rollback.
+  before=new Set(Object.keys(cls));
+  const data=JSON.parse(text);
   if(data?.type!=='FeatureCollection'||!Array.isArray(data.features))throw Error();
   const a=data.features.map(f=>{
    const p=f.properties||{};
@@ -109,8 +112,8 @@ $('file').onchange=async()=>{
   const ids=new Set(labels.map(x=>x.id));for(const q of a)if(!ids.has(q.id)){labels.push(q);ids.add(q.id)}
   persist();refresh();setMsg('Annotations opened.');
  }catch{
-  for(const k of Object.keys(cls))if(!before.has(k)){delete cls[k];$(k)?.remove()}
-  saveClasses();
+  // Roll back classes added by the rejected file.
+  if(before){for(const k of Object.keys(cls))if(!before.has(k)){delete cls[k];$(k)?.remove()}saveClasses()}
   setMsg('Select a label file exported from this image.');
  }
  $('file').value='';

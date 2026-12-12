@@ -99,3 +99,21 @@ def test_placeholders_substituted_once(tmp_path):
     text = page.read_text(encoding="utf-8")
     assert text.count('{"scene":') == 1
     assert "x__DATA__.tif" in text
+
+
+def test_concurrent_creation_not_replaced(tmp_path):
+    from hypercoast import _make_annotator
+
+    source = _raster(tmp_path / "scene.tif")
+    output = tmp_path / "page.html"
+    real = _make_annotator.render_annotator
+
+    def render_and_race(*args, **kwargs):
+        output.write_text("someone else's page", encoding="utf-8")
+        return real(*args, **kwargs)
+
+    with patch.object(_make_annotator, "render_annotator", render_and_race):
+        with pytest.raises(FileExistsError, match="Another process"):
+            hypercoast.open_geotiff_annotator(source, output=output, open_browser=False)
+    assert output.read_text(encoding="utf-8") == "someone else's page"
+    assert not list(tmp_path.glob("*.tmp"))
