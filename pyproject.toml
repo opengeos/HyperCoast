@@ -50,6 +50,7 @@ legacy = [
     "h5netcdf",
     "h5py",
     "netcdf4",
+    "Pillow",
     "rasterio",
     "rioxarray",
     "s3fs",
@@ -108,6 +109,9 @@ torch = ["HyperCoast[ml]"]
 [tool.setuptools.packages.find]
 include = ["hypercoast*"]
 exclude = ["docs*"]
+
+[tool.setuptools.package-data]
+hypercoast = ["annotator_template.html"]
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}
