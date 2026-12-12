@@ -1,0 +1,122 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Image polygon annotator</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e2028;color:#ecf5f5;font:15px system-ui,sans-serif}header{padding:15px 20px;background:#142d36}h1{font-size:23px;margin:0 0 4px}p{margin:4px 0;color:#c0d8da}main{display:grid;grid-template-columns:1fr 250px;min-height:78vh}.map{position:relative;height:80vh;min-width:0}canvas{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}.hint{position:absolute;bottom:10px;left:12px;background:#142d36e8;padding:6px 10px;border-radius:5px;pointer-events:none}aside{padding:15px;background:#18323b}.row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}button,select{font:inherit;color:#ecf5f5;background:#244752;border:1px solid #4f6d74;border-radius:6px;padding:7px 9px;cursor:pointer}button[aria-pressed=true]{outline:2px solid white}button:disabled{opacity:.5;cursor:default}.primary{background:#126e66}#red{color:#ff9a9a}#blue{color:#9dd6ff}#yellow{color:#ffe49a}.status{min-height:46px;margin:10px 0;color:#e3f4f2}.legend{font-size:13px}.labelrow{display:flex;justify-content:space-between;align-items:center;margin:4px 0}#list{max-height:190px;overflow:auto}input{max-width:100%}@media(max-width:760px){main{display:flex;flex-direction:column-reverse}.map{height:65vh}aside{padding:8px 12px}.status{min-height:auto}}
+</style><header><h1>Image polygon annotator</h1><p>__SUBTITLE__</p></header>
+<main><div class="map" id="map"><canvas tabindex="0" id="c" aria-label="Draw polygons on your image"></canvas><div class="hint" id="coords">Wheel to zoom · drag in Pan mode</div></div><aside>
+<label for="date">Image</label><div class="row"><select id="date">__OPTIONS__</select></div>
+<div class="row"><button id="draw" aria-pressed="true">Draw</button><button id="pan" aria-pressed="false">Pan</button><button id="fit">Fit</button></div>
+<div class="row"><button id="plus">＋</button><button id="minus">－</button></div>
+<div class="row" id="classButtons"><button id="red" aria-pressed="true">Seagrass</button><button id="blue" aria-pressed="false">Confirmed non-seagrass</button><button id="yellow" aria-pressed="false">Unsure</button></div>
+<div class="row"><input id="newClass" maxlength="44" placeholder="e.g. Bare sediment" aria-label="New class name"><button id="addClass">Add class</button></div><div class="row"><button id="undo">Undo vertex</button><button id="finish" class="primary">Finish</button><button id="cancel">Cancel</button></div>
+<p class="legend">Click each vertex, then click the first dot, double-click the last point, or press Enter. Unmarked pixels remain unlabeled.</p><div id="status" class="status" aria-live="polite"></div><div id="list"></div>
+<div class="row"><button id="save" class="primary">Export labels</button><button id="load">Import labels</button><input id="file" type="file" accept=".geojson,.json" hidden></div></aside></main>
+<script>
+// easy-close-v2
+
+const D=__DATA__, $=id=>document.getElementById(id), c=$('c'), ctx=c.getContext('2d');
+const cls={red:['seagrass',1,'Seagrass','#ff7575'],blue:['non_seagrass',0,'Confirmed non-seagrass','#5ec0ff'],yellow:['unknown',255,'Unsure','#ffdb69']};
+const SCENE='__KEY__', key='polygon-annotator-'+SCENE;
+let labels=[]; try{labels=JSON.parse(localStorage.getItem(key)||'[]')}catch{}
+let date=$('date').value, R=D[date], mode='draw', type='red', points=[], scale=1, dx=0,dy=0, drag=null, W=0,H=0, hovered=null, fitScale=1;
+// custom-classes-v1
+const palette=['#c0a1ff','#68e8a7','#ffa65c','#ff95c9','#aad86d','#efcc65','#74e5e0','#9db6ff'];
+const customKey=key+'-classes';
+function selectClass(t){
+ if(points.length){setMsg('Finish or cancel the current polygon first.');return false;}
+ type=t;for(const k of Object.keys(cls))$(k)?.setAttribute('aria-pressed',k===t);
+ return true;
+}
+function saveClasses(){try{localStorage.setItem(customKey,JSON.stringify(Object.values(cls).filter(x=>x[1]>1&&x[1]<255).map(x=>[x[0],x[1]])))}catch{}}
+function addClass(name,code,choose=false){
+ name=String(name??'').trim();
+ if(!name || name.length>44)throw Error('Enter a class name of 1–44 characters.');
+ const same=Object.keys(cls).find(k=>cls[k][0].toLowerCase()===name.toLowerCase());
+ if(same){if(code!==undefined&&cls[same][1]!==code)throw Error('Class code mismatch.');if(choose)selectClass(same);return same;}
+ const taken=new Set(Object.values(cls).map(x=>x[1]));
+ if(code===undefined)code=Array.from({length:253},(_,i)=>i+2).find(c=>!taken.has(c));
+ if(!Number.isInteger(code)||code<2||code>254||taken.has(code))throw Error('That class code is already in use or invalid.');
+ const key='custom_'+code, c=palette[(code-2)%palette.length];cls[key]=[name,code,name,c];
+ const button=document.createElement('button');button.id=key;button.style.color=c;button.textContent=name;button.setAttribute('aria-pressed','false');
+ button.onclick=()=>selectClass(key);$('classButtons').append(button);
+ saveClasses();
+ if(choose)selectClass(key);
+ return key;
+}
+try{const stored=JSON.parse(localStorage.getItem(customKey)||'[]');if(Array.isArray(stored))for(const entry of stored)try{const [name,code]=entry;addClass(name,code)}catch{}}catch{}
+labels=Array.isArray(labels)?labels.filter(a=>a&&cls[a.type]):[];
+$('addClass').onclick=()=>{
+ if(points.length){setMsg('Finish or cancel the current polygon first.');return;}
+ try{addClass($('newClass').value,undefined,true);$('newClass').value='';setMsg('Class ready. Draw a polygon to label it.')}
+ catch(e){setMsg(e.message)}
+};
+$('newClass').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('addClass').click()}};
+
+const images={}; for(const d in D){const i=new Image();i.onload=()=>render();i.src=D[d].url;images[d]=i;}
+function setMsg(s){$('status').textContent=s}
+function persist(){try{localStorage.setItem(key,JSON.stringify(labels))}catch{}}
+function fit(){fitScale=Math.min(W/R.w,H/R.h)*0.98;scale=fitScale;dx=(W-R.w*scale)/2;dy=(H-R.h*scale)/2;render()}
+function resize(){const b=c.getBoundingClientRect(),d=window.devicePixelRatio||1;W=b.width;H=b.height;c.width=Math.round(W*d);c.height=Math.round(H*d);ctx.setTransform(d,0,0,d,0,0);fit()}
+function zoom(q,x=W/2,y=H/2){const s=Math.max(fitScale*.65,Math.min(Math.max(12,fitScale*12),scale*q)),f=s/scale;dx=x-(x-dx)*f;dy=y-(y-dy)*f;scale=s;render()}
+function local(e){const r=c.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]}
+function toImage(x,y){return [(x-dx)/scale,(y-dy)/scale]}
+function onImage(p){return p[0]>=0&&p[1]>=0&&p[0]<=R.w&&p[1]<=R.h}
+function geo(p,r){if(!r.g)return p;const gx=p[0]*r.n/r.w,gy=p[1]*r.n/r.h,x=Math.min(r.n-1,Math.floor(gx)),y=Math.min(r.n-1,Math.floor(gy)),fx=gx-x,fy=gy-y;return [0,1].map(i=>(1-fy)*((1-fx)*r.g[y][x][i]+fx*r.g[y][x+1][i])+fy*((1-fx)*r.g[y+1][x][i]+fx*r.g[y+1][x+1][i]))}
+function trace(p,t,closed){if(!p.length)return;ctx.beginPath();p.forEach(([x,y],i)=>i?ctx.lineTo(dx+x*scale,dy+y*scale):ctx.moveTo(dx+x*scale,dy+y*scale));if(closed){ctx.closePath();ctx.fillStyle=cls[t][3]+'38';ctx.fill()}ctx.strokeStyle=cls[t][3];ctx.lineWidth=2.6;ctx.stroke();if(!closed){ctx.fillStyle=cls[t][3];for(const [x,y] of p){ctx.beginPath();ctx.arc(dx+x*scale,dy+y*scale,3.5,0,Math.PI*2);ctx.fill()}if(p.length>=3){const [x,y]=p[0];ctx.beginPath();ctx.arc(dx+x*scale,dy+y*scale,8,0,Math.PI*2);ctx.lineWidth=2;ctx.strokeStyle='#fff';ctx.stroke()}}}
+function render(){if(!W||!H)return;ctx.fillStyle='#09181d';ctx.fillRect(0,0,W,H);const im=images[date];if(im&&im.complete&&im.naturalWidth){ctx.drawImage(im,R.sx,R.sy,R.w,R.h,dx,dy,R.w*scale,R.h*scale)}for(const a of labels.filter(a=>a.date===date))trace(a.points,a.type,true);trace(points,type,false)}
+function refresh(){const same=labels.filter(x=>x.date===date);$('list').replaceChildren();for(const a of same){const row=document.createElement('div');row.className='labelrow';const name=document.createElement('span');name.textContent=cls[a.type][2]+' · '+a.points.length+' vertices';const del=document.createElement('button');del.textContent='Delete';del.onclick=()=>{labels=labels.filter(p=>p.id!==a.id);persist();refresh();setMsg('Polygon deleted.')};row.append(name,del);$('list').append(row)}$('finish').disabled=points.length<3;$('undo').disabled=!points.length;$('save').disabled=!labels.length;render()}
+function orientation(a,b,d){return (b[0]-a[0])*(d[1]-a[1])-(b[1]-a[1])*(d[0]-a[0])}
+function crosses(a,b,c,d){const o1=orientation(a,b,c),o2=orientation(a,b,d),o3=orientation(c,d,a),o4=orientation(c,d,b);const between=(p,v,w)=>p[0]>=Math.min(v[0],w[0])&&p[0]<=Math.max(v[0],w[0])&&p[1]>=Math.min(v[1],w[1])&&p[1]<=Math.max(v[1],w[1]);return (o1*o2<0&&o3*o4<0)||(!o1&&between(c,a,b))||(!o2&&between(d,a,b))||(!o3&&between(a,c,d))||(!o4&&between(b,c,d))}
+function area(p){return p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a[0]*b[1]-b[0]*a[1]},0)/2}
+function valid(p){if(p.length<3||new Set(p.map(v=>v.join(','))).size!==p.length||Math.abs(area(p))<.5)return false;for(let i=0;i<p.length;i++)for(let j=i+2;j<p.length;j++){if(i===0&&j===p.length-1)continue;if(crosses(p[i],p[(i+1)%p.length],p[j],p[(j+1)%p.length]))return false}return true}
+function finish(){if(!valid(points)){setMsg('Use at least three different vertices and avoid crossing edges.');return}labels.push({id:Date.now()+'-'+Math.random().toString(36).slice(2,7),date,type,points});points=[];persist();refresh();setMsg('Polygon saved. Export when finished.')}
+function collection(){return {type:'FeatureCollection',...(R.g?{}:{coordinate_space:'image pixels, top-left origin'}),features:labels.map(a=>{const r=D[a.date],t=cls[a.type],px=a.points.map(p=>[p[0]*r.pixelScale[0],p[1]*r.pixelScale[1]]);let g=null;if(r.g){let ring=a.points.map(p=>geo(p,r).map(v=>+v.toFixed(8)));if(area(ring)<0)ring.reverse();ring.push(ring[0]);g={type:'Polygon',coordinates:[ring]}}return {type:'Feature',id:a.id,properties:{source:'manual_annotation',image:r.name,scene_key:SCENE,display_size:[r.w,r.h],scene_date:r.date,class_name:t[0],class_code:t[1],pixel_vertices:px,display_vertices:a.points},geometry:g}})}}
+function save(){const a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(collection(),null,2)],{type:'application/geo+json'}));a.href=u;a.download=R.g?'image_labels.geojson':'image_pixel_labels.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),2000);setMsg('Label file exported.')}
+c.addEventListener('wheel',e=>{e.preventDefault();const [x,y]=local(e);zoom(Math.exp(-e.deltaY*.0015),x,y)},{passive:false});
+c.onpointerdown=e=>{if(e.button!==0&&e.button!==1)return;const [x,y]=local(e);drag={x,y,dx,dy,pan:mode==='pan'||e.shiftKey||e.button===1};c.focus();c.setPointerCapture(e.pointerId)}
+c.onpointermove=e=>{const [x,y]=local(e);if(drag?.pan){dx=drag.dx+x-drag.x;dy=drag.dy+y-drag.y;render()}const p=toImage(x,y);if(onImage(p)){$('coords').textContent=(R.g?geo(p,R).map(v=>v.toFixed(5)):p.map((v,i)=>Math.round(v*R.pixelScale[i]))).join(', ')+' · Wheel to zoom · Shift+drag to pan'}}
+c.onpointerup=e=>{
+ const current=drag;drag=null;if(!current || current.pan)return;
+ const [x,y]=local(e);
+ if(Math.hypot(x-current.x,y-current.y)>=6)return;
+ const p=toImage(x,y).map(v=>+v.toFixed(3));
+ if(!onImage(p))return;
+ const dist=q=>q?Math.hypot(p[0]-q[0],p[1]-q[1])*scale:Infinity;
+ if(points.length>=3&&dist(points[0])<=12){finish();return}
+ if(dist(points.at(-1))<=4)return;
+ points.push(p);refresh();
+ setMsg(points.length>=3?'Ready: click the first dot, double-click, or press Enter.':points.length+' vertices');
+};
+c.ondblclick=e=>{if(mode==='draw'&&!e.shiftKey&&points.length>=3){e.preventDefault();finish()}};
+c.onpointercancel=()=>drag=null;
+for(const t of Object.keys(cls))$(t).onclick=()=>{if(points.length){setMsg('Finish or cancel the current polygon first.');return}type=t;for(const k of Object.keys(cls))$(k).setAttribute('aria-pressed',k===t)};
+for(const m of ['draw','pan'])$(m).onclick=()=>{mode=m;for(const k of ['draw','pan'])$(k).setAttribute('aria-pressed',k===m);c.style.cursor=m==='pan'?'grab':'crosshair'};
+$('date').onchange=()=>{if(points.length){$('date').value=date;setMsg('Finish or cancel the current polygon before switching images.');return}date=$('date').value;R=D[date];fit();refresh();setMsg('Image changed.')};
+$('fit').onclick=fit;$('plus').onclick=()=>zoom(1.55);$('minus').onclick=()=>zoom(1/1.55);$('finish').onclick=finish;$('undo').onclick=()=>{points.pop();refresh();setMsg('Vertex removed.')};$('cancel').onclick=()=>{points=[];refresh();setMsg('Draft polygon canceled.')};$('save').onclick=save;$('load').onclick=()=>$('file').click();
+$('file').onchange=async()=>{
+ let before=null;
+ try{
+  const text=await $('file').files[0].text();
+  // Snapshot after the read, so classes the user adds meanwhile survive a rollback.
+  before=new Set(Object.keys(cls));
+  const data=JSON.parse(text);
+  if(data?.type!=='FeatureCollection'||!Array.isArray(data.features))throw Error();
+  const a=data.features.map(f=>{
+   const p=f.properties||{};
+   // Display vertices are only meaningful in the exact preview grid they were drawn on.
+   const d=Object.keys(D).find(k=>D[k].name===p.image&&p.scene_key===SCENE&&Array.isArray(p.display_size)&&p.display_size[0]===D[k].w&&p.display_size[1]===D[k].h);
+   const custom=Number.isInteger(p.class_code)&&p.class_code>=2&&p.class_code<255;
+   const t=custom?addClass(p.class_name,p.class_code):Object.keys(cls).find(k=>cls[k][1]===p.class_code&&cls[k][0]===p.class_name);
+   return {id:String(f.id),date:d,points:p.display_vertices,type:t};
+  });
+  if(!a.every(q=>D[q.date]&&cls[q.type]&&Array.isArray(q.points)&&q.points.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&p[0]>=0&&p[1]>=0&&p[0]<=D[q.date].w&&p[1]<=D[q.date].h)&&valid(q.points)))throw Error();
+  const ids=new Set(labels.map(x=>x.id));for(const q of a)if(!ids.has(q.id)){labels.push(q);ids.add(q.id)}
+  persist();refresh();setMsg('Annotations opened.');
+ }catch{
+  // Roll back classes added by the rejected file.
+  if(before){for(const k of Object.keys(cls))if(!before.has(k)){delete cls[k];$(k)?.remove()}saveClasses()}
+  setMsg('Select a label file exported from this image.');
+ }
+ $('file').value='';
+};
+document.addEventListener('keydown',e=>{if(e.target!==document.body&&e.target!==c)return;if(e.key==='Enter')finish();if(e.key==='Escape')$('cancel').click();if(e.key==='Backspace'&&points.length){e.preventDefault();$('undo').click()}});window.addEventListener('resize',resize);resize();refresh();setMsg('Choose a class, then click vertices on the image.');
+</script></html>
