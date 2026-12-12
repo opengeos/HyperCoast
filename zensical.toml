@@ -73,6 +73,7 @@ nav = [
     { "pace" = "workshops/pace.md" },
   ] },
   { "API Reference" = [
+    { "annotation module" = "annotation.md" },
     { "anymap module" = "anymap.md" },
     { "aviris module" = "aviris.md" },
     { "appeears module" = "appeears.md" },

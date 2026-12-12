@@ -65,3 +65,37 @@ def test_unreferenced_raster_rejected(tmp_path):
     source = _raster(tmp_path / "unreferenced.tif", crs=None)
     with pytest.raises(ValueError, match="CRS"):
         hypercoast.open_geotiff_annotator(source, open_browser=False)
+
+
+def test_numpy_band_indexes_and_overwrite(tmp_path):
+    source = _raster(tmp_path / "scene.tif")
+    bands = tuple(np.int64(i) for i in (3, 2, 1))
+    page = hypercoast.open_geotiff_annotator(
+        source, rgb_bands=bands, open_browser=False
+    )
+    with pytest.raises(ValueError, match="RGB band"):
+        hypercoast.open_geotiff_annotator(
+            source, rgb_bands=(True, 2, 1), open_browser=False
+        )
+    # A truncated page from an interrupted write is regenerated, not reused.
+    text = page.read_text(encoding="utf-8")
+    page.write_text(text[:500], encoding="utf-8")
+    again = hypercoast.open_geotiff_annotator(
+        source, rgb_bands=bands, open_browser=False
+    )
+    assert again == page and page.read_text(encoding="utf-8") == text
+    assert (
+        hypercoast.open_geotiff_annotator(
+            source, rgb_bands=bands, open_browser=False, overwrite=True
+        )
+        == page
+    )
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_placeholders_substituted_once(tmp_path):
+    source = _raster(tmp_path / "x__DATA__.tif")
+    page = hypercoast.open_geotiff_annotator(source, open_browser=False)
+    text = page.read_text(encoding="utf-8")
+    assert text.count('{"scene":') == 1
+    assert "x__DATA__.tif" in text

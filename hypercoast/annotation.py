@@ -1,13 +1,39 @@
 """Open a sensor-independent GeoTIFF polygon editor in a local browser."""
 
+import operator
+import os
+import tempfile
 import webbrowser
 from datetime import date
 from hashlib import sha256
 from pathlib import Path
 
 
+def _band_index(value):
+    """Return ``value`` as a Python int, rejecting bools and non-integers.
+
+    Args:
+        value: A candidate band index, such as an int or a NumPy integer.
+
+    Returns:
+        int: The band index.
+
+    Raises:
+        TypeError: If ``value`` is a bool or not an integer.
+    """
+    if isinstance(value, bool):
+        raise TypeError("Band indexes must be integers.")
+    return operator.index(value)
+
+
 def open_geotiff_annotator(
-    image, *, rgb_bands=None, scene_date=None, output=None, open_browser=True
+    image,
+    *,
+    rgb_bands=None,
+    scene_date=None,
+    output=None,
+    open_browser=True,
+    overwrite=False,
 ):
     """Open a local GeoTIFF editor that exports WGS84 GeoJSON polygons.
 
@@ -17,6 +43,8 @@ def open_geotiff_annotator(
         scene_date: Optional acquisition date as a YYYY-MM-DD string.
         output: Optional destination HTML path. Defaults to a sibling file.
         open_browser: Whether to open the resulting file in the default browser.
+        overwrite: Whether to regenerate the page even when a matching one
+            already exists.
 
     Returns:
         pathlib.Path: The local, self-contained HTML file. No data are uploaded.
@@ -32,7 +60,8 @@ def open_geotiff_annotator(
             "Install hypercoast[legacy] to open the GeoTIFF annotator."
         ) from error
 
-    from ._make_annotator import render_annotator
+    from . import __version__
+    from ._make_annotator import TEMPLATE, render_annotator
 
     image = Path(image).expanduser().resolve(strict=True)
     if image.suffix.lower() not in {".tif", ".tiff"}:
@@ -45,32 +74,61 @@ def open_geotiff_annotator(
     with rasterio.open(image) as raster:
         if raster.driver != "GTiff" or not raster.crs or raster.transform.is_identity:
             raise ValueError("Provide a GeoTIFF with a CRS and affine transform.")
-        if rgb_bands is not None and (
-            len(rgb_bands) != 3
-            or any(type(i) is not int or not 1 <= i <= raster.count for i in rgb_bands)
-        ):
-            raise ValueError("Specify three valid, one-based RGB band indexes.")
-    rgb_bands = tuple(rgb_bands) if rgb_bands is not None else None
+        if rgb_bands is not None:
+            try:
+                rgb_bands = tuple(_band_index(i) for i in rgb_bands)
+            except TypeError:
+                rgb_bands = ()
+            if len(rgb_bands) != 3 or not all(
+                1 <= i <= raster.count for i in rgb_bands
+            ):
+                raise ValueError("Specify three valid, one-based RGB band indexes.")
     stat = image.stat()
-    key = repr((image, stat.st_size, stat.st_mtime_ns, rgb_bands, scene_date))
+    template = sha256(TEMPLATE.read_bytes()).hexdigest()
+    key = repr(
+        (
+            image,
+            stat.st_size,
+            stat.st_mtime_ns,
+            rgb_bands,
+            scene_date,
+            __version__,
+            template,
+        )
+    )
     fingerprint = sha256(key.encode()).hexdigest()[:16]
     default = image.with_name(f"{image.stem}_{fingerprint}_annotator.html")
     page = Path(output).expanduser().resolve() if output is not None else default
     if page.suffix.lower() != ".html":
         raise ValueError("Choose a separate .html output.")
-    if page.exists():
+    marker = f"<!-- hypercoast-annotator:{fingerprint} -->"
+    if page.exists() and not overwrite:
         with page.open(encoding="utf-8", errors="replace") as previous:
-            head = previous.read(160)
-        if f"<!-- hypercoast-annotator:{fingerprint} -->" not in head:
+            text = previous.read()
+        if marker not in text[:160]:
             raise FileExistsError(
-                "The output belongs to a different scene or settings; choose a new HTML path."
+                "The output belongs to a different scene or settings; choose a new "
+                "HTML path or pass overwrite=True."
             )
-    else:
-        html = render_annotator(
-            image, bands=rgb_bands, scene_date=scene_date, fingerprint=fingerprint
-        )
-        with page.open("x", encoding="utf-8") as stream:
+        if text.rstrip().endswith("</html>"):
+            if open_browser:
+                webbrowser.open(page.as_uri(), new=2)
+            return page
+    html = render_annotator(
+        image, bands=rgb_bands, scene_date=scene_date, fingerprint=fingerprint
+    )
+    # Write to a temporary sibling first so an interrupted write never leaves
+    # a partial page at the final path.
+    fd, tmp = tempfile.mkstemp(
+        prefix=f".{page.stem}-", suffix=".html.tmp", dir=page.parent
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
             stream.write(html)
+        os.replace(tmp, page)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
     if open_browser:
         webbrowser.open(page.as_uri(), new=2)
     return page

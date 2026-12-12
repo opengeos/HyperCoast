@@ -15,7 +15,7 @@
 
 const D=__DATA__, $=id=>document.getElementById(id), c=$('c'), ctx=c.getContext('2d');
 const cls={red:['seagrass',1,'Seagrass','#ff7575'],blue:['non_seagrass',0,'Confirmed non-seagrass','#5ec0ff'],yellow:['unknown',255,'Unsure','#ffdb69']};
-const key='polygon-annotator-__KEY__';
+const SCENE='__KEY__', key='polygon-annotator-'+SCENE;
 let labels=[]; try{labels=JSON.parse(localStorage.getItem(key)||'[]')}catch{}
 let date=$('date').value, R=D[date], mode='draw', type='red', points=[], scale=1, dx=0,dy=0, drag=null, W=0,H=0, hovered=null, fitScale=1;
 // custom-classes-v1
@@ -26,6 +26,7 @@ function selectClass(t){
  type=t;for(const k of Object.keys(cls))$(k)?.setAttribute('aria-pressed',k===t);
  return true;
 }
+function saveClasses(){try{localStorage.setItem(customKey,JSON.stringify(Object.values(cls).filter(x=>x[1]>1&&x[1]<255).map(x=>[x[0],x[1]])))}catch{}}
 function addClass(name,code,choose=false){
  name=String(name??'').trim();
  if(!name || name.length>44)throw Error('Enter a class name of 1–44 characters.');
@@ -37,7 +38,7 @@ function addClass(name,code,choose=false){
  const key='custom_'+code, c=palette[(code-2)%palette.length];cls[key]=[name,code,name,c];
  const button=document.createElement('button');button.id=key;button.style.color=c;button.textContent=name;button.setAttribute('aria-pressed','false');
  button.onclick=()=>selectClass(key);$('classButtons').append(button);
- try{localStorage.setItem(customKey,JSON.stringify(Object.values(cls).filter(x=>x[1]>1&&x[1]<255).map(x=>[x[0],x[1]])))}catch{}
+ saveClasses();
  if(choose)selectClass(key);
  return key;
 }
@@ -54,7 +55,7 @@ function setMsg(s){$('status').textContent=s}
 function persist(){try{localStorage.setItem(key,JSON.stringify(labels))}catch{}}
 function fit(){fitScale=Math.min(W/R.w,H/R.h)*0.98;scale=fitScale;dx=(W-R.w*scale)/2;dy=(H-R.h*scale)/2;render()}
 function resize(){const b=c.getBoundingClientRect(),d=window.devicePixelRatio||1;W=b.width;H=b.height;c.width=Math.round(W*d);c.height=Math.round(H*d);ctx.setTransform(d,0,0,d,0,0);fit()}
-function zoom(q,x=W/2,y=H/2){const s=Math.max(fitScale*.65,Math.min(12,scale*q)),f=s/scale;dx=x-(x-dx)*f;dy=y-(y-dy)*f;scale=s;render()}
+function zoom(q,x=W/2,y=H/2){const s=Math.max(fitScale*.65,Math.min(Math.max(12,fitScale*12),scale*q)),f=s/scale;dx=x-(x-dx)*f;dy=y-(y-dy)*f;scale=s;render()}
 function local(e){const r=c.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]}
 function toImage(x,y){return [(x-dx)/scale,(y-dy)/scale]}
 function onImage(p){return p[0]>=0&&p[1]>=0&&p[0]<=R.w&&p[1]<=R.h}
@@ -67,7 +68,7 @@ function crosses(a,b,c,d){const o1=orientation(a,b,c),o2=orientation(a,b,d),o3=o
 function area(p){return p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a[0]*b[1]-b[0]*a[1]},0)/2}
 function valid(p){if(p.length<3||new Set(p.map(v=>v.join(','))).size!==p.length||Math.abs(area(p))<.5)return false;for(let i=0;i<p.length;i++)for(let j=i+2;j<p.length;j++){if(i===0&&j===p.length-1)continue;if(crosses(p[i],p[(i+1)%p.length],p[j],p[(j+1)%p.length]))return false}return true}
 function finish(){if(!valid(points)){setMsg('Use at least three different vertices and avoid crossing edges.');return}labels.push({id:Date.now()+'-'+Math.random().toString(36).slice(2,7),date,type,points});points=[];persist();refresh();setMsg('Polygon saved. Export when finished.')}
-function collection(){return {type:'FeatureCollection',...(R.g?{}:{coordinate_space:'image pixels, top-left origin'}),features:labels.map(a=>{const r=D[a.date],t=cls[a.type],px=a.points.map(p=>[p[0]*r.pixelScale[0],p[1]*r.pixelScale[1]]);let g=null;if(r.g){let ring=a.points.map(p=>geo(p,r).map(v=>+v.toFixed(8)));if(area(ring)<0)ring.reverse();ring.push(ring[0]);g={type:'Polygon',coordinates:[ring]}}return {type:'Feature',id:a.id,properties:{source:'manual_annotation',image:r.name,scene_date:r.date,class_name:t[0],class_code:t[1],pixel_vertices:px,display_vertices:a.points},geometry:g}})}}
+function collection(){return {type:'FeatureCollection',...(R.g?{}:{coordinate_space:'image pixels, top-left origin'}),features:labels.map(a=>{const r=D[a.date],t=cls[a.type],px=a.points.map(p=>[p[0]*r.pixelScale[0],p[1]*r.pixelScale[1]]);let g=null;if(r.g){let ring=a.points.map(p=>geo(p,r).map(v=>+v.toFixed(8)));if(area(ring)<0)ring.reverse();ring.push(ring[0]);g={type:'Polygon',coordinates:[ring]}}return {type:'Feature',id:a.id,properties:{source:'manual_annotation',image:r.name,scene_key:SCENE,display_size:[r.w,r.h],scene_date:r.date,class_name:t[0],class_code:t[1],pixel_vertices:px,display_vertices:a.points},geometry:g}})}}
 function save(){const a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(collection(),null,2)],{type:'application/geo+json'}));a.href=u;a.download=R.g?'image_labels.geojson':'image_pixel_labels.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),2000);setMsg('Label file exported.')}
 c.addEventListener('wheel',e=>{e.preventDefault();const [x,y]=local(e);zoom(Math.exp(-e.deltaY*.0015),x,y)},{passive:false});
 c.onpointerdown=e=>{if(e.button!==0&&e.button!==1)return;const [x,y]=local(e);drag={x,y,dx,dy,pan:mode==='pan'||e.shiftKey||e.button===1};c.focus();c.setPointerCapture(e.pointerId)}
@@ -90,6 +91,29 @@ for(const t of Object.keys(cls))$(t).onclick=()=>{if(points.length){setMsg('Fini
 for(const m of ['draw','pan'])$(m).onclick=()=>{mode=m;for(const k of ['draw','pan'])$(k).setAttribute('aria-pressed',k===m);c.style.cursor=m==='pan'?'grab':'crosshair'};
 $('date').onchange=()=>{if(points.length){$('date').value=date;setMsg('Finish or cancel the current polygon before switching images.');return}date=$('date').value;R=D[date];fit();refresh();setMsg('Image changed.')};
 $('fit').onclick=fit;$('plus').onclick=()=>zoom(1.55);$('minus').onclick=()=>zoom(1/1.55);$('finish').onclick=finish;$('undo').onclick=()=>{points.pop();refresh();setMsg('Vertex removed.')};$('cancel').onclick=()=>{points=[];refresh();setMsg('Draft polygon canceled.')};$('save').onclick=save;$('load').onclick=()=>$('file').click();
-$('file').onchange=async()=>{try{const data=JSON.parse(await $('file').files[0].text()); for(const f of data.features){const p=f.properties;if(Number.isInteger(p.class_code)&&p.class_code>=2&&p.class_code<255)addClass(p.class_name,p.class_code)} const a=data.features.map(f=>({id:String(f.id),date:Object.keys(D).find(k=>D[k].name===f.properties.image),points:f.properties.display_vertices,type:Object.keys(cls).find(k=>cls[k][0]===f.properties.class_name)}));if(!a.every(q=>D[q.date]&&cls[q.type]&&Array.isArray(q.points)&&q.points.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&p[0]>=0&&p[1]>=0&&p[0]<=D[q.date].w&&p[1]<=D[q.date].h)&&valid(q.points)))throw Error();const ids=new Set(labels.map(x=>x.id));for(const q of a)if(!ids.has(q.id)){labels.push(q);ids.add(q.id)}persist();refresh();setMsg('Annotations opened.')}catch{setMsg('Select a label file exported from this image.')}$('file').value=''};
+$('file').onchange=async()=>{
+ // Stage new classes so a rejected file leaves no classes behind.
+ const before=new Set(Object.keys(cls));
+ try{
+  const data=JSON.parse(await $('file').files[0].text());
+  if(data?.type!=='FeatureCollection'||!Array.isArray(data.features))throw Error();
+  const a=data.features.map(f=>{
+   const p=f.properties||{};
+   // Display vertices are only meaningful in the exact preview grid they were drawn on.
+   const d=Object.keys(D).find(k=>D[k].name===p.image&&p.scene_key===SCENE&&Array.isArray(p.display_size)&&p.display_size[0]===D[k].w&&p.display_size[1]===D[k].h);
+   const custom=Number.isInteger(p.class_code)&&p.class_code>=2&&p.class_code<255;
+   const t=custom?addClass(p.class_name,p.class_code):Object.keys(cls).find(k=>cls[k][1]===p.class_code&&cls[k][0]===p.class_name);
+   return {id:String(f.id),date:d,points:p.display_vertices,type:t};
+  });
+  if(!a.every(q=>D[q.date]&&cls[q.type]&&Array.isArray(q.points)&&q.points.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&p[0]>=0&&p[1]>=0&&p[0]<=D[q.date].w&&p[1]<=D[q.date].h)&&valid(q.points)))throw Error();
+  const ids=new Set(labels.map(x=>x.id));for(const q of a)if(!ids.has(q.id)){labels.push(q);ids.add(q.id)}
+  persist();refresh();setMsg('Annotations opened.');
+ }catch{
+  for(const k of Object.keys(cls))if(!before.has(k)){delete cls[k];$(k)?.remove()}
+  saveClasses();
+  setMsg('Select a label file exported from this image.');
+ }
+ $('file').value='';
+};
 document.addEventListener('keydown',e=>{if(e.target!==document.body&&e.target!==c)return;if(e.key==='Enter')finish();if(e.key==='Escape')$('cancel').click();if(e.key==='Backspace'&&points.length){e.preventDefault();$('undo').click()}});window.addEventListener('resize',resize);resize();refresh();setMsg('Choose a class, then click vertices on the image.');
 </script></html>
