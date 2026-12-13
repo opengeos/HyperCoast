@@ -77,7 +77,12 @@ def _msi_l2a_calibration(metadata, bands):
     for node in root.findall(".//Special_Values"):
         label = node.findtext("SPECIAL_VALUE_TEXT", "").upper()
         if label in {"NODATA", "NO_DATA", "SATURATED", "SATURATION"}:
-            special_values.add(int(node.findtext("SPECIAL_VALUE_INDEX")))
+            try:
+                special_values.add(int(node.findtext("SPECIAL_VALUE_INDEX")))
+            except (TypeError, ValueError) as error:
+                raise ValueError(
+                    f"Invalid SPECIAL_VALUE_INDEX for {label} in SAFE metadata."
+                ) from error
     return quant, {b: offsets.get(b, 0.0) for b in bands}, baseline, special_values
 
 
