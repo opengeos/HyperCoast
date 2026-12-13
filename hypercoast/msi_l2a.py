@@ -180,8 +180,13 @@ def read_msi_l2a(
                 "Mixed native resolutions require an explicit target_resolution."
             )
         target_resolution = resolutions.pop()
-    if type(target_resolution) is not int or target_resolution not in (10, 20, 60):
-        raise ValueError("target_resolution must be 10, 20 or 60 meters.")
+    if (
+        not isinstance(target_resolution, (int, np.integer))
+        or isinstance(target_resolution, (bool, np.bool_))
+        or target_resolution not in (10, 20, 60)
+    ):
+        raise ValueError("target_resolution must be the integer 10, 20 or 60 meters.")
+    target_resolution = int(target_resolution)
     candidates = [
         p
         for p in (root / "GRANULE").glob("*")
