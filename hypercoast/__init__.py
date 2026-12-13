@@ -19,6 +19,7 @@ except ImportError:
 
 from ._pace_water_quality_viz import viz_pace_water_quality
 from .annotation import open_geotiff_annotator
+from .benthic_training import train_benthic_labels
 from .emit import extract_emit_l2w
 from .emit_water_quality import (
     predict_emit_acdom,
