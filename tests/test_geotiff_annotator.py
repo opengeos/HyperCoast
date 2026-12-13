@@ -213,6 +213,9 @@ const window={showSaveFilePicker:async opt=>{
  await save();
  assert.equal(filename,SOURCE_PRODUCT+'_polygon_labels.geojson');
  assert.equal(downloads,1);
+ window.showSaveFilePicker=async()=>{throw {name:'TypeError'}};
+ await save();
+ assert.equal(downloads,2);
 })().catch(err=>{console.error(err);process.exitCode=1;});
 """
     subprocess.run([node, "-e", js], check=True, timeout=15)
