@@ -101,6 +101,7 @@ nav = [
     { "spectral module" = "spectral.md" },
     { "summary module" = "summary.md" },
     { "tanager module" = "tanager.md" },
+    { "planetscope module" = "planetscope.md" },
     { "enmap module" = "enmap.md" },
     { "workflows module" = "workflows.md" },
     { "ml module" = "ml.md" },
