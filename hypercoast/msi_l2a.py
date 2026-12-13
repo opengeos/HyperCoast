@@ -283,7 +283,7 @@ def _transform_bounds(bounds, crs, backend):
         px, py = transform("EPSG:4326", crs, xs.tolist(), ys.tolist())
     px, py = np.asarray(px, dtype=float), np.asarray(py, dtype=float)
     if not (np.isfinite(px).all() and np.isfinite(py).all()):
-        raise ValueError("bounds cannot be transformed to the SAFE CRS.")
+        raise ValueError("bounds cannot be transformed to the raster CRS.")
     return float(px.min()), float(py.min()), float(px.max()), float(py.max())
 
 

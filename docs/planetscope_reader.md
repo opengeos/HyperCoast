@@ -30,6 +30,12 @@ pixels unless the source marks them NoData or the UDM2 blackfill bit is set.
 The output always includes both `observed` and `clear` masks, UDM2 confidence,
 and unusable flags so callers can make a separate masking choice.
 
+The reader follows the HyperCoast I/O backend: terrio by default when it is
+installed, or rasterio with `backend="legacy"` (also set with
+`set_io_backend()` or `HYPERCOAST_IO_BACKEND`). Both backends return the same
+values, masks, coordinates and metadata; the dataset's `io_backend` attribute
+records which one was used.
+
 - [Planet PSScene product specification](https://assets.planet.com/docs/Planet_PSScene_Imagery_Product_Spec_letter_screen.pdf#page=26)
 - [Planet UDM2 and UDM2.1 specification](https://docs.planet.com/data/imagery/udm/)
 
