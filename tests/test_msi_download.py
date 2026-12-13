@@ -3,8 +3,8 @@ from types import SimpleNamespace
 from zipfile import ZipFile
 
 import pytest
-from hypercoast import download_msi_l2a
-from hypercoast import msi_download
+
+from hypercoast import download_msi_l2a, msi_download
 
 PRODUCT = "S2A_MSIL2A_20241006T191251_N0511_R056_T10TCL_20241007T004150.SAFE"
 
@@ -43,11 +43,15 @@ def test_copernicus_l2a(tmp_path, monkeypatch, bad_zip):
             assert "headers" not in kwargs
             return SimpleNamespace(
                 raise_for_status=lambda: None,
-                json=lambda: {"value": [{
-                    "Id": "845b00bd-a364-4597-afbe-361fd7450d29",
-                    "Name": PRODUCT,
-                    "Online": True,
-                }]},
+                json=lambda: {
+                    "value": [
+                        {
+                            "Id": "845b00bd-a364-4597-afbe-361fd7450d29",
+                            "Name": PRODUCT,
+                            "Online": True,
+                        }
+                    ]
+                },
             )
         if url.startswith("https://download.dataspace.copernicus.eu/"):
             assert kwargs["headers"]["Authorization"] == "Bearer test-token"
