@@ -87,7 +87,7 @@ def download_msi_l2a(product, out_dir=".", *, access_token=None):
                 allow_redirects=False,
                 timeout=(30, 180),
             ) as stream:
-                if stream.is_redirect:
+                if 300 <= stream.status_code < 400:
                     location = stream.headers.get("Location")
                     if not location:
                         raise RuntimeError(

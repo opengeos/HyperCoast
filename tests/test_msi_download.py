@@ -14,7 +14,7 @@ PRODUCT = "S2A_MSIL2A_20241006T191251_N0511_R056_T10TCL_20241007T004150.SAFE"
 
 
 class Download:
-    is_redirect = False
+    status_code = 200
 
     def __init__(self, data):
         self.data = data
@@ -65,7 +65,7 @@ def test_copernicus_l2a(tmp_path, monkeypatch, bad_zip):
         return Download(binary.getvalue())
 
     class Redirect(Download):
-        is_redirect = True
+        status_code = 302
         headers = {"Location": "https://archive.example.test/signed"}
 
         def __init__(self):
