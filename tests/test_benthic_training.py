@@ -113,3 +113,30 @@ def test_numpy_class_map_and_auto_groups(tmp_path):
             image, labels, tmp_path / "bad.tif", class_map={True: 1, 2: 0}
         )
     assert not (tmp_path / "bad.tif").exists()
+
+
+def test_nodata_excluded_despite_internal_mask(tmp_path):
+    """Exclude declared nodata even when an internal mask marks it valid."""
+    y, x = np.indices((16, 16))
+    image = _fixture(tmp_path, "image.tif", np.stack((x, y), axis=-1))
+    label = np.zeros(x.shape, dtype="uint8")
+    label[:4, :8] = 1
+    label[:4, 8:] = 2
+    path = tmp_path / "labels.tif"
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=True):
+        with rasterio.open(
+            path,
+            "w",
+            driver="GTiff",
+            height=16,
+            width=16,
+            count=1,
+            dtype="uint8",
+            nodata=0,
+            crs="EPSG:4326",
+            transform=rasterio.transform.from_origin(123, 45, 0.01, 0.01),
+        ) as dst:
+            dst.write(label, 1)
+            dst.write_mask(np.full(label.shape, 255, dtype="uint8"))
+    run = hc.train_benthic_labels(image, path, tmp_path / "out.tif")
+    assert run["training_pixels"] == {1: 32, 2: 32}

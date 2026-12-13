@@ -63,10 +63,8 @@ def train_benthic_labels(
         diagnostics, not independent field validation.
     """
     try:
-        import rasterio
-        from sklearn.ensemble import ExtraTreesClassifier, RandomForestClassifier
-        from sklearn.metrics import balanced_accuracy_score
-        from sklearn.model_selection import StratifiedGroupKFold
+        import rasterio  # noqa: F401
+        import sklearn  # noqa: F401
     except ImportError as exc:
         raise ImportError("Training requires rasterio and scikit-learn.") from exc
 
@@ -151,7 +149,8 @@ def _train(
         if not np.issubdtype(raw.dtype, np.integer):
             raise ValueError("Use an integer label raster with explicit nodata.")
         with rasterio.open(labels) as label_src:
-            if label_src.nodata is None:
+            label_nodata = label_src.nodata
+            if label_nodata is None:
                 raise ValueError("The label raster must declare its nodata value.")
         group_ids = None if groups is None else _read_aligned(rasterio, groups, src)
         if group_ids is not None and not np.issubdtype(group_ids.dtype, np.integer):
@@ -179,6 +178,8 @@ def _train(
         group_ids = group_ids.filled(0).ravel()
         observed &= group_ids > 0
     raw = raw.data.ravel()
+    # An internal mask can override nodata masking, so exclude nodata explicitly.
+    observed &= raw != label_nodata
     mapping = (
         class_map
         if class_map is not None
