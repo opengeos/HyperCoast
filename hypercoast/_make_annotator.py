@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 TEMPLATE = Path(__file__).with_name("annotator_template.html")
-_PLACEHOLDER = re.compile(r"__(SUBTITLE|OPTIONS|KEY|DATA)__")
+_PLACEHOLDER = re.compile(r"__(SUBTITLE|OPTIONS|KEY|DATA|SOURCE_PRODUCT)__")
 
 
 def geogrid(crs, affine, width, height):
@@ -153,13 +153,16 @@ def read_image(path, bands, max_size):
         return preview, width, height, cells, grid, error
 
 
-def render_annotator(image, *, bands=None, scene_date=None, fingerprint):
+def render_annotator(
+    image, *, bands=None, scene_date=None, source_product=None, fingerprint
+):
     """Render the offline editor without modifying the source raster.
 
     Args:
         image: Path to the GeoTIFF.
         bands: One-based red, green and blue band indexes, or None.
         scene_date: Optional YYYY-MM-DD acquisition date.
+        source_product: Optional original product identifier for GeoJSON export.
         fingerprint: Identifier written into the page header so a later call
             can recognise a page built from the same inputs.
 
@@ -191,6 +194,8 @@ def render_annotator(image, *, bands=None, scene_date=None, fingerprint):
         + "</option>",
         "KEY": hashlib.sha256(png + payload.encode()).hexdigest()[:20],
         "DATA": payload,
+        # Keep export metadata out of the stored-label scene key.
+        "SOURCE_PRODUCT": json.dumps(source_product).replace("<", "\\u003c"),
     }
     # One pass, so text inserted for one placeholder is never re-scanned.
     page = _PLACEHOLDER.sub(

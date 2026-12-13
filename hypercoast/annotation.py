@@ -2,6 +2,7 @@
 
 import operator
 import os
+import re
 import tempfile
 import webbrowser
 from datetime import date
@@ -31,6 +32,7 @@ def open_geotiff_annotator(
     *,
     rgb_bands=None,
     scene_date=None,
+    source_product=None,
     output=None,
     open_browser=True,
     overwrite=False,
@@ -44,6 +46,10 @@ def open_geotiff_annotator(
         image: Path to a georeferenced GeoTIFF. The source raster is not changed.
         rgb_bands: Optional one-based red, green, and blue band indexes.
         scene_date: Optional acquisition date as a YYYY-MM-DD string.
+        source_product: Optional original scene identifier (no extension).
+            GeoJSON exports include this identifier and suggest
+            `<source_product>_polygon_labels.geojson` in supported browsers'
+            Save As dialog. Other browsers download with the same filename.
         output: Optional destination HTML path. Defaults to a sibling file.
         open_browser: Whether to open the resulting file in the default browser.
         overwrite: Whether to regenerate the page even when a matching one
@@ -79,6 +85,14 @@ def open_geotiff_annotator(
         or date.fromisoformat(scene_date).isoformat() != scene_date
     ):
         raise ValueError("Use a YYYY-MM-DD acquisition date.")
+    if source_product is not None and (
+        not isinstance(source_product, str)
+        or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,159}", source_product) is None
+    ):
+        raise ValueError(
+            "Use an original scene identifier (up to 160 letters, digits, "
+            "underscores or hyphens), without a file extension."
+        )
     with rasterio.open(image) as raster:
         if raster.driver != "GTiff" or not raster.crs or raster.transform.is_identity:
             raise ValueError("Provide a GeoTIFF with a CRS and affine transform.")
@@ -103,6 +117,7 @@ def open_geotiff_annotator(
             stat.st_mtime_ns,
             rgb_bands,
             scene_date,
+            source_product,
             __version__,
             template,
         )
@@ -129,7 +144,11 @@ def open_geotiff_annotator(
             return page
         replace = True
     html = render_annotator(
-        image, bands=rgb_bands, scene_date=scene_date, fingerprint=fingerprint
+        image,
+        bands=rgb_bands,
+        scene_date=scene_date,
+        source_product=source_product,
+        fingerprint=fingerprint,
     )
     # Write to a temporary sibling first so an interrupted write never leaves
     # a partial page at the final path.
