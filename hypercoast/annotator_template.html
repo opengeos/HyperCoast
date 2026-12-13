@@ -90,10 +90,8 @@ async function save(){
    });
   } catch(error) {
    if (error.name==='AbortError') {setMsg('Save cancelled.');return;}
-   // Local file pages do not have access to the picker in every browser.
-   if (error.name!=='SecurityError' && error.name!=='NotAllowedError') {
-    setMsg('Save dialog failed; no file was written.');return;
-   }
+   // Any other picker failure (for example, file pages without picker access)
+   // falls back to a normal download below.
   }
   if (file) {
    try {
