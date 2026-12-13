@@ -1,9 +1,21 @@
 """Read original Sentinel-2 MSI Level-2A SAFE surface reflectance."""
+
 from pathlib import Path
 
 _MSI_BAND_IDS = (
-    "B01", "B02", "B03", "B04", "B05", "B06", "B07", "B08", "B8A",
-    "B09", "B10", "B11", "B12",
+    "B01",
+    "B02",
+    "B03",
+    "B04",
+    "B05",
+    "B06",
+    "B07",
+    "B08",
+    "B8A",
+    "B09",
+    "B10",
+    "B11",
+    "B12",
 )
 _MSI_L2A_RESOLUTION = {
     **dict.fromkeys(("B02", "B03", "B04", "B08"), 10),
@@ -21,7 +33,9 @@ def _msi_l2a_calibration(metadata, bands):
     # parsing; SAFE radiometric metadata never requires either.
     xml = metadata.read_text(encoding="utf-8-sig")
     if "<!DOCTYPE" in xml or "<!ENTITY" in xml:
-        raise ValueError("DTD declarations and entities are not allowed in SAFE metadata.")
+        raise ValueError(
+            "DTD declarations and entities are not allowed in SAFE metadata."
+        )
     root = ElementTree.fromstring(xml)  # nosec B314
     for node in root.iter():
         node.tag = node.tag.rsplit("}", 1)[-1]
@@ -31,7 +45,9 @@ def _msi_l2a_calibration(metadata, bands):
         quant = float(quant_text)
         baseline_number = float(baseline)
     except (TypeError, ValueError) as error:
-        raise ValueError("SAFE must describe BOA quantification and processing baseline.") from error
+        raise ValueError(
+            "SAFE must describe BOA quantification and processing baseline."
+        ) from error
     if not isfinite(quant) or quant <= 0 or not isfinite(baseline_number):
         raise ValueError("Invalid SAFE BOA quantification or processing baseline.")
 
@@ -46,7 +62,9 @@ def _msi_l2a_calibration(metadata, bands):
             if not isfinite(offset) or band in offsets:
                 raise ValueError
         except (KeyError, IndexError, TypeError, ValueError) as error:
-            raise ValueError("Invalid or duplicate BOA_ADD_OFFSET in SAFE metadata.") from error
+            raise ValueError(
+                "Invalid or duplicate BOA_ADD_OFFSET in SAFE metadata."
+            ) from error
         offsets[band] = offset
     if (offsets or baseline_number >= 4.0) and any(b not in offsets for b in bands):
         raise ValueError("SAFE metadata is missing BOA_ADD_OFFSET for requested bands.")
@@ -107,7 +125,9 @@ def read_msi_l2a(
     try:
         import rasterio
     except ImportError as error:
-        raise ImportError("Reading native SAFE JPEG2000 files requires rasterio (hypercoast[legacy]).") from error
+        raise ImportError(
+            "Reading native SAFE JPEG2000 files requires rasterio (hypercoast[legacy])."
+        ) from error
     from rasterio.enums import Resampling
     from rasterio.transform import Affine, array_bounds
     from rasterio.warp import reproject, transform_bounds
@@ -136,19 +156,26 @@ def read_msi_l2a(
     if not metadata.is_file():
         raise FileNotFoundError(f"Expected original Level-2A SAFE metadata: {metadata}")
     bands = (bands,) if isinstance(bands, str) else tuple(bands)
-    if not bands or len(set(bands)) != len(bands) or any(
-        band not in _MSI_L2A_RESOLUTION for band in bands
+    if (
+        not bands
+        or len(set(bands)) != len(bands)
+        or any(band not in _MSI_L2A_RESOLUTION for band in bands)
     ):
-        raise ValueError("Choose distinct native Sentinel-2 L2A bands (B08 and B8A are separate).")
+        raise ValueError(
+            "Choose distinct native Sentinel-2 L2A bands (B08 and B8A are separate)."
+        )
     resolutions = {_MSI_L2A_RESOLUTION[b] for b in bands}
     if target_resolution is None:
         if len(resolutions) != 1:
-            raise ValueError("Mixed native resolutions require an explicit target_resolution.")
+            raise ValueError(
+                "Mixed native resolutions require an explicit target_resolution."
+            )
         target_resolution = resolutions.pop()
     if type(target_resolution) is not int or target_resolution not in (10, 20, 60):
         raise ValueError("target_resolution must be 10, 20 or 60 meters.")
     candidates = [
-        p for p in (root / "GRANULE").glob("*")
+        p
+        for p in (root / "GRANULE").glob("*")
         if (p / "IMG_DATA").is_dir() and (granule is None or p.name == granule)
     ]
     if len(candidates) != 1:
@@ -168,32 +195,46 @@ def read_msi_l2a(
         with rasterio.open(assets[0]) as src:
             a = src.transform
             if (
-                src.count != 1 or not np.issubdtype(src.dtypes[0], np.unsignedinteger)
-                or src.scales != (1.0,) or src.offsets != (0.0,)
-                or src.crs is None or not src.crs.is_projected
+                src.count != 1
+                or not np.issubdtype(src.dtypes[0], np.unsignedinteger)
+                or src.scales != (1.0,)
+                or src.offsets != (0.0,)
+                or src.crs is None
+                or not src.crs.is_projected
                 or (a.a, a.b, a.d, a.e) != (native, 0, 0, -native)
             ):
-                raise ValueError(f"Expected raw unsigned DNs on the native {native} m grid: {assets[0]}")
+                raise ValueError(
+                    f"Expected raw unsigned DNs on the native {native} m grid: {assets[0]}"
+                )
             if transform is None:
                 crs = src.crs
                 footprint = tuple(src.bounds)
                 ny, dy = divmod(src.height * native, target_resolution)
                 nx, dx = divmod(src.width * native, target_resolution)
                 if dx or dy:
-                    raise ValueError("The native footprint is not divisible by target_resolution.")
+                    raise ValueError(
+                        "The native footprint is not divisible by target_resolution."
+                    )
                 shape = (int(ny), int(nx))
-                transform = Affine(target_resolution, 0, a.c, 0, -target_resolution, a.f)
+                transform = Affine(
+                    target_resolution, 0, a.c, 0, -target_resolution, a.f
+                )
                 if bounds is not None:
                     local_bounds = transform_bounds("EPSG:4326", crs, *bounds)
-                    window = covering_window(local_bounds, transform, shape[1], shape[0])
+                    window = covering_window(
+                        local_bounds, transform, shape[1], shape[0]
+                    )
                     transform *= Affine.translation(window.col_off, window.row_off)
                     shape = (window.height, window.width)
                     output_bounds = array_bounds(*shape, transform)
             elif src.crs != crs or tuple(src.bounds) != footprint:
-                raise ValueError("SAFE bands must have the same CRS and tile footprint.")
+                raise ValueError(
+                    "SAFE bands must have the same CRS and tile footprint."
+                )
             window = (
                 covering_window(output_bounds, a, src.width, src.height)
-                if output_bounds is not None else None
+                if output_bounds is not None
+                else None
             )
             dn = src.read(1, window=window, masked=True)
             if window is not None:
@@ -204,40 +245,65 @@ def read_msi_l2a(
             if a != transform:
                 aligned = np.full(shape, np.nan, dtype=np.float32)
                 reproject(
-                    reflectance, aligned, src_transform=a, src_crs=crs,
-                    src_nodata=np.nan, dst_transform=transform, dst_crs=crs,
-                    dst_nodata=np.nan, resampling=Resampling.nearest,
+                    reflectance,
+                    aligned,
+                    src_transform=a,
+                    src_crs=crs,
+                    src_nodata=np.nan,
+                    dst_transform=transform,
+                    dst_crs=crs,
+                    dst_nodata=np.nan,
+                    resampling=Resampling.nearest,
                 )
                 reflectance = aligned
         values[band] = (
-            ("y", "x"), reflectance,
+            ("y", "x"),
+            reflectance,
             {
-                "units": "1", "long_name": f"{band} surface reflectance",
-                "native_resolution_m": native, "safe_boa_dn_offset": offsets[band],
-                "safe_boa_quantification_value": quant, "grid_mapping": "spatial_ref",
+                "units": "1",
+                "long_name": f"{band} surface reflectance",
+                "native_resolution_m": native,
+                "safe_boa_dn_offset": offsets[band],
+                "safe_boa_quantification_value": quant,
+                "grid_mapping": "spatial_ref",
             },
         )
 
     dataset = xr.Dataset(
         values,
         coords={
-            "x": ("x", transform.c + (np.arange(shape[1]) + 0.5) * transform.a,
-                  {"standard_name": "projection_x_coordinate", "units": "m"}),
-            "y": ("y", transform.f + (np.arange(shape[0]) + 0.5) * transform.e,
-                  {"standard_name": "projection_y_coordinate", "units": "m"}),
+            "x": (
+                "x",
+                transform.c + (np.arange(shape[1]) + 0.5) * transform.a,
+                {"standard_name": "projection_x_coordinate", "units": "m"},
+            ),
+            "y": (
+                "y",
+                transform.f + (np.arange(shape[0]) + 0.5) * transform.e,
+                {"standard_name": "projection_y_coordinate", "units": "m"},
+            ),
             "spatial_ref": (
-                (), 0,
-                {"spatial_ref": crs.to_wkt(), "crs_wkt": crs.to_wkt(),
-                 "GeoTransform": " ".join(map(str, transform.to_gdal()))},
+                (),
+                0,
+                {
+                    "spatial_ref": crs.to_wkt(),
+                    "crs_wkt": crs.to_wkt(),
+                    "GeoTransform": " ".join(map(str, transform.to_gdal())),
+                },
             ),
         },
         attrs={
-            "source_product": root.name, "granule": tile.name,
-            "processing_baseline": baseline, "crs": crs.to_string(),
-            "transform": tuple(transform)[:6], "resolution_m": target_resolution,
-            "resampling": "nearest" if any(
-                _MSI_L2A_RESOLUTION[b] != target_resolution for b in bands
-            ) else "native",
+            "source_product": root.name,
+            "granule": tile.name,
+            "processing_baseline": baseline,
+            "crs": crs.to_string(),
+            "transform": tuple(transform)[:6],
+            "resolution_m": target_resolution,
+            "resampling": (
+                "nearest"
+                if any(_MSI_L2A_RESOLUTION[b] != target_resolution for b in bands)
+                else "native"
+            ),
             "reflectance": "bottom-of-atmosphere surface reflectance (not Rrs)",
         },
     )

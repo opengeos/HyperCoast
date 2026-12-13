@@ -11,7 +11,9 @@ from hypercoast import read_msi_l2a
 
 def _safe(root, modern=True):
     metadata = "<metadata><BOA_QUANTIFICATION_VALUE>10000</BOA_QUANTIFICATION_VALUE>"
-    metadata += f"<PROCESSING_BASELINE>{'05.11' if modern else '03.00'}</PROCESSING_BASELINE>"
+    metadata += (
+        f"<PROCESSING_BASELINE>{'05.11' if modern else '03.00'}</PROCESSING_BASELINE>"
+    )
     if modern:
         for number in (1, 4):
             metadata += f'<BOA_ADD_OFFSET band_id="{number}">-1000</BOA_ADD_OFFSET>'
@@ -28,10 +30,18 @@ def _safe(root, modern=True):
         dn[0, 0] = 900
         dn[-1, -1] = 0
         with rio.open(
-            path / f"scene_{band}_{res}m.jp2", "w", driver="JP2OpenJPEG",
-            width=side, height=side, count=1, dtype="uint16",
-            crs="EPSG:32610", transform=from_origin(410000, 4500000, res, res),
-            REVERSIBLE="YES", QUALITY=100, RESOLUTIONS=1,
+            path / f"scene_{band}_{res}m.jp2",
+            "w",
+            driver="JP2OpenJPEG",
+            width=side,
+            height=side,
+            count=1,
+            dtype="uint16",
+            crs="EPSG:32610",
+            transform=from_origin(410000, 4500000, res, res),
+            REVERSIBLE="YES",
+            QUALITY=100,
+            RESOLUTIONS=1,
         ) as dst:
             dst.write(dn, 1)
     return root
