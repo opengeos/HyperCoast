@@ -57,6 +57,30 @@ def _delivery_host(url):
         raise ValueError("Planet returned an unsupported HTTPS delivery address.")
 
 
+def _publish(staged, output):
+    """Publish a staged file without replacing an existing output.
+
+    A hard link is atomic and fails if the output exists. Filesystems without
+    hard links (FAT/exFAT, some network or container mounts) fall back to a
+    rename after an existence check.
+
+    Args:
+        staged: Fully written temporary file.
+        output: Final output path.
+
+    Raises:
+        FileExistsError: If the output already exists.
+    """
+    try:
+        os.link(staged, output)
+    except FileExistsError:
+        raise
+    except OSError:
+        if output.exists():
+            raise FileExistsError(output) from None
+        os.replace(staged, output)
+
+
 def _unsigned(request):
     """Suppress requests' ambient netrc authentication for signed assets.
 
@@ -120,7 +144,7 @@ def _save_asset(url, output, *, archive=False):
                         raise RuntimeError("Planet returned an empty asset.")
                     length = response.headers.get("Content-Length")
                     if length and not response.headers.get("Content-Encoding"):
-                        if size != int(length):
+                        if not length.isdigit() or size != int(length):
                             raise RuntimeError("Planet returned a truncated asset.")
                     with staged.open("rb") as file:
                         if not archive and file.read(4) not in (
@@ -131,7 +155,7 @@ def _save_asset(url, output, *, archive=False):
                         ):
                             raise ValueError("Planet did not return a TIFF asset.")
                     # A simultaneous download must never replace a completed file.
-                    os.link(staged, output)
+                    _publish(staged, output)
                     return output
             raise RuntimeError("Planet returned too many delivery redirects.")
     except requests.RequestException as exc:
@@ -207,7 +231,7 @@ def download_planetscope_sr(order_id, out_dir="data", *, api_key=None):
             _save_asset(archives[0]["location"], zip_path, archive=True)
             return unpack_planetscope_sr(zip_path, dest)
     selected = _select_pairs(
-        [(item["name"].split("/")[-1], item["location"]) for item in results],
+        [(item.get("name", "").split("/")[-1], item["location"]) for item in results],
     )
     paths = _paths(selected, dest)
     for scene, pair in selected.items():
@@ -324,5 +348,5 @@ def unpack_planetscope_sr(archive, out_dir="data"):
                         shutil.copyfileobj(src, dst, length=1024 * 1024)
             for pair in paths.values():
                 for output in pair.values():
-                    os.link(Path(tmp) / output.name, output)
+                    _publish(Path(tmp) / output.name, output)
     return paths

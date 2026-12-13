@@ -117,6 +117,7 @@ def test_preserves_existing_files(monkeypatch, tmp_path):
             "HTTPS",
         ),
         (Response(headers={"Content-Length": "999"}), RuntimeError, "truncated"),
+        (Response(headers={"Content-Length": "bogus"}), RuntimeError, "truncated"),
         (Response(body=b"not a tiff"), ValueError, "TIFF"),
         (Response(status=403), RuntimeError, r"\(403\)"),
         (Response(status=302), RuntimeError, "without a location"),
@@ -240,3 +241,16 @@ def test_signed_asset_does_not_use_netrc(monkeypatch):
         )
     assert "Authorization" not in unsigned.headers
     assert automatic.headers["Authorization"].startswith("Basic ")
+
+
+def test_publish_falls_back_without_hard_links(monkeypatch, tmp_path):
+    def no_links(src, dst):
+        raise OSError("hard links unsupported")
+
+    monkeypatch.setattr(ps.os, "link", no_links)
+    source = _zip(tmp_path / "planet.zip")
+    output = tmp_path / "unpacked"
+    paths = ps.unpack_planetscope_sr(source, output)
+    assert paths[SCENE]["udm2"].read_bytes() == TIFF_HEADER
+    with pytest.raises(FileExistsError):
+        ps.unpack_planetscope_sr(source, output)
