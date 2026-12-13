@@ -2,7 +2,16 @@
 
 from math import ceil, floor, isfinite
 
-_BANDS = ("coastal_blue", "blue", "green_i", "green", "yellow", "red", "red_edge", "nir")
+_BANDS = (
+    "coastal_blue",
+    "blue",
+    "green_i",
+    "green",
+    "yellow",
+    "red",
+    "red_edge",
+    "nir",
+)
 
 
 def read_planetscope_sr(reflectance, udm2, *, mask="clear", bounds=None):
@@ -38,20 +47,29 @@ def read_planetscope_sr(reflectance, udm2, *, mask="clear", bounds=None):
         if sr.count != len(_BANDS) or quality.count != 8:
             raise ValueError("Expected 8 SR bands and 8 UDM2 bands.")
         if any(np.dtype(dtype).kind not in "iu" for dtype in sr.dtypes):
-            raise ValueError("Expected original integer-encoded PlanetScope reflectance.")
+            raise ValueError(
+                "Expected original integer-encoded PlanetScope reflectance."
+            )
         if (
             not sr.crs
             or quality.crs != sr.crs
             or quality.shape != sr.shape
             or quality.transform != sr.transform
         ):
-            raise ValueError("PlanetScope SR and UDM2 must have the same georeferenced grid.")
+            raise ValueError(
+                "PlanetScope SR and UDM2 must have the same georeferenced grid."
+            )
         transform = sr.transform
         if (
-            transform.is_identity or transform.b != 0 or transform.d != 0
-            or transform.a <= 0 or transform.e >= 0
+            transform.is_identity
+            or transform.b != 0
+            or transform.d != 0
+            or transform.a <= 0
+            or transform.e >= 0
         ):
-            raise ValueError("Expected a rectilinear, georeferenced PlanetScope ortho grid.")
+            raise ValueError(
+                "Expected a rectilinear, georeferenced PlanetScope ortho grid."
+            )
         wkt = sr.crs.to_wkt()
         window = None
         width, height = sr.width, sr.height
@@ -59,10 +77,17 @@ def read_planetscope_sr(reflectance, udm2, *, mask="clear", bounds=None):
             try:
                 west, south, east, north = map(float, bounds)
             except (TypeError, ValueError) as error:
-                raise ValueError("Expected WGS84 bounds (west, south, east, north).") from error
-            if not (all(map(isfinite, (west, south, east, north)))
-                    and -180 <= west < east <= 180 and -90 <= south < north <= 90):
-                raise ValueError("Expected ordered WGS84 bounds (west, south, east, north).")
+                raise ValueError(
+                    "Expected WGS84 bounds (west, south, east, north)."
+                ) from error
+            if not (
+                all(map(isfinite, (west, south, east, north)))
+                and -180 <= west < east <= 180
+                and -90 <= south < north <= 90
+            ):
+                raise ValueError(
+                    "Expected ordered WGS84 bounds (west, south, east, north)."
+                )
             extent = transform_bounds("EPSG:4326", sr.crs, west, south, east, north)
             crop = sr.window(*extent)
             col0 = max(0, floor(crop.col_off))
@@ -70,7 +95,9 @@ def read_planetscope_sr(reflectance, udm2, *, mask="clear", bounds=None):
             col1 = min(width, ceil(crop.col_off + crop.width))
             row1 = min(height, ceil(crop.row_off + crop.height))
             if col1 <= col0 or row1 <= row0:
-                raise ValueError("The WGS84 bounds do not intersect the PlanetScope scene.")
+                raise ValueError(
+                    "The WGS84 bounds do not intersect the PlanetScope scene."
+                )
             width, height = col1 - col0, row1 - row0
             window = Window(col0, row0, width, height)
             transform = sr.window_transform(window)
@@ -89,8 +116,11 @@ def read_planetscope_sr(reflectance, udm2, *, mask="clear", bounds=None):
             "reflectance": (
                 ("band", "y", "x"),
                 data,
-                {"long_name": "PlanetScope surface reflectance", "units": "1",
-                 "grid_mapping": "spatial_ref"},
+                {
+                    "long_name": "PlanetScope surface reflectance",
+                    "units": "1",
+                    "grid_mapping": "spatial_ref",
+                },
             ),
             "observed": (("y", "x"), observed),
             "clear": (("y", "x"), clear),
@@ -104,8 +134,11 @@ def read_planetscope_sr(reflectance, udm2, *, mask="clear", bounds=None):
             "spatial_ref": xr.Variable(
                 (),
                 0,
-                {"crs_wkt": wkt, "spatial_ref": wkt,
-                 "GeoTransform": " ".join(map(str, transform.to_gdal()))},
+                {
+                    "crs_wkt": wkt,
+                    "spatial_ref": wkt,
+                    "GeoTransform": " ".join(map(str, transform.to_gdal())),
+                },
             ),
         },
         attrs={"crs": wkt, "transform": tuple(transform)[:6], "mask_mode": mask},

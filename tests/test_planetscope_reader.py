@@ -16,10 +16,20 @@ def make_pair(tmp_path, count=8, offset=0):
     quality[5, 0, 1] = 1
     quality[6] = 82
     quality[7, 1, 1] = 1
-    for path, data, x, nodata in [(image, bands, 100, 0), (udm, quality, 100 + offset, None)]:
+    for path, data, x, nodata in [
+        (image, bands, 100, 0),
+        (udm, quality, 100 + offset, None),
+    ]:
         with rasterio.open(
-            path, "w", driver="GTiff", width=2, height=2, count=data.shape[0],
-            dtype=data.dtype, nodata=nodata, crs="EPSG:32617",
+            path,
+            "w",
+            driver="GTiff",
+            width=2,
+            height=2,
+            count=data.shape[0],
+            dtype=data.dtype,
+            nodata=nodata,
+            crs="EPSG:32617",
             transform=from_origin(x, 200, 3, 3),
         ) as dst:
             dst.write(data)
@@ -31,18 +41,25 @@ def test_native_grid_and_reflectance(tmp_path):
     ds = read_planetscope_sr(*paths)
     assert ds.reflectance.dims == ("band", "y", "x")
     assert tuple(ds.band.values) == (
-        "coastal_blue", "blue", "green_i", "green", "yellow", "red", "red_edge", "nir",
+        "coastal_blue",
+        "blue",
+        "green_i",
+        "green",
+        "yellow",
+        "red",
+        "red_edge",
+        "nir",
     )
     assert ds.sizes["band"] == 8
     assert ds.x.values.tolist() == [101.5, 104.5]
     assert ds.y.values.tolist() == [198.5, 195.5]
     assert ds.attrs["transform"] == (3, 0, 100, 0, -3, 200)
-    assert np.all(ds.reflectance[:, 0, 0] == .25)
+    assert np.all(ds.reflectance[:, 0, 0] == 0.25)
     assert np.all(np.isnan(ds.reflectance[:, 0, 1]))
     assert np.all(np.isnan(ds.reflectance[:, 1, :]))
     assert ds.udm2_confidence[0, 0] == 82
     relaxed = read_planetscope_sr(*paths, mask="observed")
-    assert np.all(relaxed.reflectance[:, 0, 1] == .25)
+    assert np.all(relaxed.reflectance[:, 0, 1] == 0.25)
     assert not relaxed.clear[0, 1]
 
 
