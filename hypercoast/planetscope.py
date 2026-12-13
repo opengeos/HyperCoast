@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import re
 import shutil
 import tempfile
+from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from uuid import UUID
 from zipfile import ZipFile
@@ -58,7 +58,11 @@ def _save_asset(url, output, *, archive=False):
             for _ in range(8):
                 _delivery_host(url)
                 with requests.get(
-                    url, auth=_unsigned, stream=True, allow_redirects=False, timeout=(15, 120)
+                    url,
+                    auth=_unsigned,
+                    stream=True,
+                    allow_redirects=False,
+                    timeout=(15, 120),
                 ) as response:
                     if response.status_code in _REDIRECTS:
                         url = urljoin(url, response.headers["Location"])
@@ -78,7 +82,12 @@ def _save_asset(url, output, *, archive=False):
                         if size != int(length):
                             raise RuntimeError("Planet returned a truncated asset.")
                     with staged.open("rb") as file:
-                        if not archive and file.read(4) not in (b"II*\0", b"MM\0*", b"II+\0", b"MM\0+"):
+                        if not archive and file.read(4) not in (
+                            b"II*\0",
+                            b"MM\0*",
+                            b"II+\0",
+                            b"MM\0+",
+                        ):
                             raise ValueError("Planet did not return a TIFF asset.")
                     # A simultaneous download must never replace a completed file.
                     os.link(staged, output)
@@ -128,15 +137,22 @@ def download_planetscope_sr(order_id, out_dir="data", *, api_key=None):
     ):
         raise ValueError(f"Order does not include the PSScene {_BUNDLE} bundle.")
 
-    results = [item for item in order.get("_links", {}).get("results", [])
-               if item.get("delivery", "success") == "success" and item.get("location")]
-    archives = [item for item in results if item.get("name", "").lower().endswith(".zip")]
+    results = [
+        item
+        for item in order.get("_links", {}).get("results", [])
+        if item.get("delivery", "success") == "success" and item.get("location")
+    ]
+    archives = [
+        item for item in results if item.get("name", "").lower().endswith(".zip")
+    ]
     dest = Path(out_dir) / order_id
     if archives:
         if len(archives) != 1:
             raise ValueError("Expected one delivered ZIP for this Planet order.")
         dest.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".planet-order-") as tmp:
+        with tempfile.TemporaryDirectory(
+            dir=dest.parent, prefix=".planet-order-"
+        ) as tmp:
             zip_path = Path(tmp) / "delivery.zip"
             _save_asset(archives[0]["location"], zip_path, archive=True)
             return unpack_planetscope_sr(zip_path, dest)
@@ -167,12 +183,16 @@ def _select_pairs(entries):
             raise ValueError(f"Ambiguous order delivery for PlanetScope scene {key}.")
         target[key] = (name, reference, bool(match["clip"]))
     if not selected:
-        raise ValueError("No directly downloadable 8-band surface-reflectance scene TIFFs.")
+        raise ValueError(
+            "No directly downloadable 8-band surface-reflectance scene TIFFs."
+        )
     if any(
         scene not in masks or masks[scene][2] != selected[scene][2]
         for scene in selected
     ):
-        raise ValueError("At least one delivered reflectance scene lacks matching UDM2.")
+        raise ValueError(
+            "At least one delivered reflectance scene lacks matching UDM2."
+        )
     return {
         scene: {"reflectance": item[:2], "udm2": masks[scene][:2]}
         for scene, item in selected.items()
@@ -198,8 +218,11 @@ def unpack_planetscope_sr(archive, out_dir="data"):
     original-filename TIFFs are exported. The ZIP is not changed.
     """
     with ZipFile(archive) as package:
-        entries = [(info.filename.rsplit("/", 1)[-1], info)
-                   for info in package.infolist() if not info.is_dir()]
+        entries = [
+            (info.filename.rsplit("/", 1)[-1], info)
+            for info in package.infolist()
+            if not info.is_dir()
+        ]
         selected = _select_pairs(entries)
         dest = Path(out_dir)
         paths = _paths(selected, dest)

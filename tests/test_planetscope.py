@@ -70,8 +70,12 @@ def test_downloads_sr_and_udm2_without_forwarding_key(monkeypatch, tmp_path):
     assert all(file.read_bytes() == TIFF_HEADER for file in paths[SCENE].values())
     assert client.call_count == 4
     assert client.call_args_list[0].kwargs["auth"] == ("fake-key", "")
-    assert all(call.kwargs["auth"] is ps._unsigned for call in client.call_args_list[1:])
-    assert all(call.kwargs["allow_redirects"] is False for call in client.call_args_list)
+    assert all(
+        call.kwargs["auth"] is ps._unsigned for call in client.call_args_list[1:]
+    )
+    assert all(
+        call.kwargs["allow_redirects"] is False for call in client.call_args_list
+    )
     assert client.call_args_list[2].args[0] == "https://storage.googleapis.com/xx"
 
 
@@ -101,13 +105,19 @@ def test_preserves_existing_files(monkeypatch, tmp_path):
 @pytest.mark.parametrize(
     "asset,exception,match",
     [
-        (Response(status=302, headers={"Location": "http://untrusted.invalid/"}), ValueError, "HTTPS"),
+        (
+            Response(status=302, headers={"Location": "http://untrusted.invalid/"}),
+            ValueError,
+            "HTTPS",
+        ),
         (Response(headers={"Content-Length": "999"}), RuntimeError, "truncated"),
         (Response(body=b"not a tiff"), ValueError, "TIFF"),
         (Response(status=403), RuntimeError, r"\(403\)"),
     ],
 )
-def test_invalid_download_never_publishes(monkeypatch, tmp_path, asset, exception, match):
+def test_invalid_download_never_publishes(
+    monkeypatch, tmp_path, asset, exception, match
+):
     get = Mock(side_effect=[Response(order()), asset])
     monkeypatch.setattr(ps.requests, "get", get)
     with pytest.raises(exception, match=match):
@@ -118,9 +128,9 @@ def test_invalid_download_never_publishes(monkeypatch, tmp_path, asset, exceptio
 
 def test_clipped_scene_does_not_use_unclipped_mask(monkeypatch, tmp_path):
     info = order()
-    info["_links"]["results"][0]["name"] = (
-        f"{ORDER}/PSScene/{SCENE}_3B_AnalyticMS_SR_8b_clip.tif"
-    )
+    info["_links"]["results"][0][
+        "name"
+    ] = f"{ORDER}/PSScene/{SCENE}_3B_AnalyticMS_SR_8b_clip.tif"
     get = Mock(return_value=Response(info))
     monkeypatch.setattr(ps.requests, "get", get)
     with pytest.raises(ValueError, match="matching UDM2"):
@@ -166,8 +176,11 @@ def test_download_existing_zip(monkeypatch, tmp_path):
     source = _zip(tmp_path / "planet.zip")
     info = order()
     info["_links"]["results"] = [
-        {"name": f"{ORDER}/archive.zip", "delivery": "success",
-         "location": "https://api.planet.com/compute/ops/download/?token=mock"}
+        {
+            "name": f"{ORDER}/archive.zip",
+            "delivery": "success",
+            "location": "https://api.planet.com/compute/ops/download/?token=mock",
+        }
     ]
     calls = Mock(side_effect=[Response(info), Response(body=source.read_bytes())])
     monkeypatch.setattr(ps.requests, "get", calls)
@@ -206,10 +219,14 @@ def test_multiple_archives_report_unsupported_without_fetching(monkeypatch, tmp_
 
 
 def test_signed_asset_does_not_use_netrc(monkeypatch):
-    monkeypatch.setattr(ps.requests.sessions, "get_netrc_auth", lambda *a: ("hidden", "pw"))
+    monkeypatch.setattr(
+        ps.requests.sessions, "get_netrc_auth", lambda *a: ("hidden", "pw")
+    )
     with ps.requests.Session() as session:
         unsigned = session.prepare_request(
-            ps.requests.Request("GET", "https://api.planet.com/download", auth=ps._unsigned)
+            ps.requests.Request(
+                "GET", "https://api.planet.com/download", auth=ps._unsigned
+            )
         )
         automatic = session.prepare_request(
             ps.requests.Request("GET", "https://api.planet.com/download")
