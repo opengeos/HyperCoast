@@ -28,7 +28,9 @@ def read_planetscope_sr(reflectance, udm2, *, mask="clear", bounds=None):
     I/O backend setting yet; a terrio path is tracked in
     https://github.com/opengeos/HyperCoast/issues/337. Sensor NoData comes
     from the SR file's nodata tag (0 in Planet deliveries); a file without
-    one treats every pixel as observed apart from UDM2 blackfill.
+    one treats every pixel as observed apart from UDM2 blackfill. A pixel
+    is unobserved when any SR band is NoData, since Planet fills whole
+    pixels, so a 0 DN in a single band masks all eight bands.
 
     Args:
         reflectance: Original 8-band PSScene Ortho Analytic SR GeoTIFF.
