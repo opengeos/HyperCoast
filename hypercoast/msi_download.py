@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Bingqing Liu
+#
+# SPDX-License-Identifier: MIT
+
 """Download an original Sentinel-2 Level-2A SAFE from Copernicus Data Space."""
 
 import os
@@ -8,7 +12,10 @@ from urllib.parse import urljoin, urlparse
 from uuid import UUID
 from zipfile import ZipFile
 
-import requests
+try:  # requests is unavailable in Pyodide; only downloads need it.
+    import requests
+except ImportError:  # pragma: no cover - exercised in WASM builds
+    requests = None  # type: ignore[assignment]
 
 HOST = "dataspace.copernicus.eu"
 CATALOGUE = f"https://catalogue.{HOST}/odata/v1/Products"
@@ -46,6 +53,8 @@ def download_msi_l2a(product, out_dir=".", *, access_token=None):
     access_token = access_token or os.environ.get("CDSE_ACCESS_TOKEN")
     if not access_token:
         raise ValueError("Provide a Copernicus access token or set CDSE_ACCESS_TOKEN.")
+    if requests is None:
+        raise ImportError("Downloading Sentinel-2 L2A requires requests.")
     data.mkdir(parents=True, exist_ok=True)
     r = requests.get(
         CATALOGUE,

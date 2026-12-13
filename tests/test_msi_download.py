@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Bingqing Liu
+#
+# SPDX-License-Identifier: MIT
+
 import io
 from types import SimpleNamespace
 from zipfile import ZipFile
