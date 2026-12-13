@@ -202,10 +202,11 @@ def _open_band_terrio(path):
         """Read raw DNs and the dataset mask for one window."""
         window = (col_off, row_off, width, height)
         dn = src.read(1, window=window)
-        valid = np.ones(dn.shape, dtype=bool)
         mask = src.read_mask(window=window)
         if mask is not None:
-            valid &= np.asarray(mask) > 0
+            # As in GDAL, an explicit dataset mask takes precedence over nodata.
+            return dn, np.asarray(mask) > 0
+        valid = np.ones(dn.shape, dtype=bool)
         if src.nodata is not None:
             valid &= dn != src.nodata
         return dn, valid

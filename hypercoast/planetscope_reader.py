@@ -126,7 +126,13 @@ def _open_terrio(path):
     Yields:
         _Scene: The scene description and readers.
     """
-    import terrio
+    try:
+        import terrio
+    except ImportError as error:
+        raise ImportError(
+            "The terrio backend needs terrio (pip install 'terrio>=0.11.0'); "
+            "pass backend='legacy' to read with rasterio."
+        ) from error
 
     # terrio rasters hold no file handle that needs closing.
     src = terrio.open_raster(str(path), lazy=True)
@@ -140,10 +146,11 @@ def _open_terrio(path):
 
     def valid(window, data):
         """Return pixels valid in every band, like rasterio's read_masks."""
-        ok = np.ones(data.shape[1:], dtype=bool)
         mask = src.read_mask(window=window)
         if mask is not None:
-            ok &= np.asarray(mask) > 0
+            # As in GDAL, an explicit dataset mask takes precedence over nodata.
+            return np.asarray(mask) > 0
+        ok = np.ones(data.shape[1:], dtype=bool)
         for band, nodata in zip(data, per_band):
             if nodata is not None:
                 ok &= band != nodata

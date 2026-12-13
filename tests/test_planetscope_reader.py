@@ -208,3 +208,17 @@ print("OK")
     )
     assert proc.returncode == 0, proc.stderr
     assert "OK" in proc.stdout
+
+
+@needs_terrio
+def test_explicit_mask_overrides_nodata(tmp_path):
+    """Both backends let an explicit mask keep a pixel that equals nodata."""
+    paths = _scene(tmp_path, nodata=0, internal_mask=True)
+    legacy = read_planetscope_sr(*paths, mask="observed", backend="legacy")
+    terrio = read_planetscope_sr(*paths, mask="observed", backend="terrio")
+    np.testing.assert_array_equal(legacy.observed, terrio.observed)
+    np.testing.assert_array_equal(legacy.reflectance, terrio.reflectance)
+    # Zero-filled rows stay observed where the explicit mask marks them valid.
+    blackfill = (legacy.udm2_unusable[:3, 4:] & 1) == 1
+    np.testing.assert_array_equal(legacy.observed[:3, 4:], ~blackfill)
+    assert not legacy.observed[:, :4].any()
