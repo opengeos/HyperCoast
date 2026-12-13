@@ -86,3 +86,27 @@ def test_copernicus_l2a(tmp_path, monkeypatch, bad_zip):
 def test_rejects_l1c(tmp_path):
     with pytest.raises(ValueError, match="Level-2A"):
         download_msi_l2a(PRODUCT.replace("MSIL2A", "MSIL1C"), tmp_path)
+
+
+def test_non_zip_response(tmp_path, monkeypatch):
+    """Report a clear error when the download is not a ZIP archive."""
+
+    def get(url, **kwargs):
+        if url == msi_download.CATALOGUE:
+            return SimpleNamespace(
+                raise_for_status=lambda: None,
+                json=lambda: {
+                    "value": [
+                        {
+                            "Id": "845b00bd-a364-4597-afbe-361fd7450d29",
+                            "Name": PRODUCT,
+                        }
+                    ]
+                },
+            )
+        return Download(b"<html>error</html>")
+
+    monkeypatch.setattr(msi_download.requests, "get", get)
+    with pytest.raises(ValueError, match="ZIP archive"):
+        download_msi_l2a(PRODUCT, tmp_path, access_token="test-token")
+    assert not list(tmp_path.iterdir())

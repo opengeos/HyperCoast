@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path, PurePosixPath
 from urllib.parse import urljoin, urlparse
 from uuid import UUID
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 try:  # requests is unavailable in Pyodide; only downloads need it.
     import requests
@@ -88,7 +88,12 @@ def download_msi_l2a(product, out_dir=".", *, access_token=None):
                 timeout=(30, 180),
             ) as stream:
                 if stream.is_redirect:
-                    url = urljoin(url, stream.headers["Location"])
+                    location = stream.headers.get("Location")
+                    if not location:
+                        raise RuntimeError(
+                            "Copernicus returned an invalid download redirect."
+                        )
+                    url = urljoin(url, location)
                     continue
                 stream.raise_for_status()
                 with zip_path.open("wb") as out:
@@ -97,7 +102,13 @@ def download_msi_l2a(product, out_dir=".", *, access_token=None):
                 break
         else:
             raise RuntimeError("Copernicus download redirected too many times.")
-        with ZipFile(zip_path) as archive:
+        try:
+            archive = ZipFile(zip_path)
+        except BadZipFile as exc:
+            raise ValueError(
+                "Copernicus did not return a ZIP archive; check the access token."
+            ) from exc
+        with archive:
             for name in archive.namelist():
                 item = PurePosixPath(name)
                 if (
