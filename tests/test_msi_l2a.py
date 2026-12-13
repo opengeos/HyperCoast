@@ -15,8 +15,10 @@ from rasterio.transform import from_origin
 
 from hypercoast import read_msi_l2a
 from hypercoast.io_backend import has_terrio
+from hypercoast.msi_l2a import _terrio_reports_scale
 
-BACKENDS = ["legacy"] + (["terrio"] if has_terrio() else [])
+TERRIO_OK = has_terrio() and _terrio_reports_scale()
+BACKENDS = ["legacy"] + (["terrio"] if TERRIO_OK else [])
 ORIGIN = (410000, 4500000)
 
 
@@ -173,7 +175,7 @@ def test_downsampling_picks_native_samples(tmp_path, backend):
     np.testing.assert_array_equal(coarse["B02"].values, native[3::6, 3::6])
 
 
-@pytest.mark.skipif(len(BACKENDS) < 2, reason="terrio is not installed")
+@pytest.mark.skipif(len(BACKENDS) < 2, reason="terrio>=0.12.0 is not installed")
 def test_backends_match(tmp_path):
     """Both backends return identical arrays, coordinates and metadata."""
     safe = _safe(tmp_path / "test.SAFE", random=True)
@@ -197,7 +199,7 @@ def test_backends_match(tmp_path):
         }
 
 
-@pytest.mark.skipif(len(BACKENDS) < 2, reason="terrio is not installed")
+@pytest.mark.skipif(len(BACKENDS) < 2, reason="terrio>=0.12.0 is not installed")
 def test_terrio_reads_without_rasterio(tmp_path):
     """The default terrio backend works when rasterio cannot be imported."""
     safe = _safe(tmp_path / "test.SAFE")
@@ -295,8 +297,25 @@ def test_rejects_declared_scale(tmp_path, backend):
     """Reject bands that declare a scale, even a zero one, on both backends."""
     safe = _safe(tmp_path / "test.SAFE")
     (band,) = (safe / "GRANULE" / "tile" / "IMG_DATA" / "R10m").glob("*_B02_10m.jp2")
-    for scale in (0.0001, 0.0):
-        with rio.open(band, "r+") as dst:
-            dst.scales = (scale,)
+    aux = band.with_name(band.name + ".aux.xml")
+    for scale in ("0.0001", "0"):
+        aux.write_text(
+            '<PAMDataset><PAMRasterBand band="1"><Offset>0</Offset>'
+            f"<Scale>{scale}</Scale></PAMRasterBand></PAMDataset>"
+        )
+        with rio.open(band) as src:
+            if src.scales != (float(scale),):
+                pytest.skip("This GDAL build does not read .aux.xml band scales.")
         with pytest.raises(ValueError, match="raw unsigned DNs"):
             read_msi_l2a(safe, "B02", backend=backend)
+
+
+@pytest.mark.skipif(not has_terrio(), reason="terrio>=0.12.0 is not installed")
+def test_old_terrio_is_refused(tmp_path, monkeypatch):
+    """Refuse the terrio path on terrio releases that hide band scales."""
+    from hypercoast import msi_l2a
+
+    safe = _safe(tmp_path / "test.SAFE")
+    monkeypatch.setattr(msi_l2a, "_terrio_reports_scale", lambda: False)
+    with pytest.raises(ImportError, match=r"terrio>=0\.12\.0"):
+        read_msi_l2a(safe, "B02", backend="terrio")

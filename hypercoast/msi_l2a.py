@@ -191,18 +191,8 @@ def _open_band_terrio(path):
     Yields:
         _NativeBand: The band description and window reader.
     """
-    from importlib.metadata import version
-
     import terrio
 
-    # terrio reports declared band scale and offset from 0.12.0 on; older
-    # releases would let calibrated (non-raw) bands pass the raw-DN check.
-    installed = tuple(int(part) for part in version("terrio").split(".")[:2])
-    if installed < (0, 12):
-        raise ImportError(
-            "Reading SAFE bands with the terrio backend requires terrio>=0.12.0; "
-            "upgrade terrio or pass backend='legacy'."
-        )
     # terrio rasters hold no file handle that needs closing.
     src = terrio.open_raster(str(path), lazy=True)
     meta = (src.band_metadata or [{}])[0]
@@ -233,6 +223,22 @@ def _open_band_terrio(path):
         src.height,
         reader,
     )
+
+
+def _terrio_reports_scale():
+    """Return whether the installed terrio reports band scale and offset.
+
+    terrio reports declared band scale and offset from 0.12.0 on. Older
+    releases would let calibrated (non-raw) bands pass the raw-DN check.
+
+    Returns:
+        bool: True for terrio 0.12.0 or newer.
+    """
+    import re
+    from importlib.metadata import version
+
+    numbers = [int(n) for n in re.findall(r"\d+", version("terrio"))[:2]]
+    return tuple(numbers + [0] * (2 - len(numbers))) >= (0, 12)
 
 
 def _transform_bounds(bounds, crs, backend):
@@ -439,6 +445,11 @@ def read_msi_l2a(
         raise ValueError("target_resolution must be the integer 10, 20 or 60 meters.")
     target_resolution = int(target_resolution)
     backend = resolve_backend(backend)
+    if backend == "terrio" and not _terrio_reports_scale():
+        raise ImportError(
+            "Reading SAFE bands with the terrio backend requires terrio>=0.12.0; "
+            "upgrade terrio or pass backend='legacy'."
+        )
     open_band = _open_band_terrio if backend == "terrio" else _open_band_legacy
     tile = _select_granule(root, granule)
     quant, offsets, baseline, special = _msi_l2a_calibration(metadata, bands)
