@@ -153,17 +153,19 @@ def test_source_product_preserves_scene_key(tmp_path):
         source, scene_date="2024-10-06", open_browser=False
     )
     named = hypercoast.open_geotiff_annotator(
-        source, scene_date="2024-10-06",
+        source,
+        scene_date="2024-10-06",
         source_product="S2A_MSIL2A_20241006T191251",
         open_browser=False,
     )
     assert named != baseline
     old_html = baseline.read_text(encoding="utf-8")
     new_html = named.read_text(encoding="utf-8")
-    assert old_html.split("const SCENE='", 1)[1][:20] == new_html.split(
-        "const SCENE='", 1
-    )[1][:20]
-    assert 'const SOURCE_PRODUCT=null;' in old_html
+    assert (
+        old_html.split("const SCENE='", 1)[1][:20]
+        == new_html.split("const SCENE='", 1)[1][:20]
+    )
+    assert "const SOURCE_PRODUCT=null;" in old_html
     assert 'const SOURCE_PRODUCT="S2A_MSIL2A_20241006T191251";' in new_html
     with pytest.raises(ValueError, match="scene identifier"):
         hypercoast.open_geotiff_annotator(source, source_product="../wrong")
