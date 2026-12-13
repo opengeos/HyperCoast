@@ -191,10 +191,22 @@ def _open_band_terrio(path):
     Yields:
         _NativeBand: The band description and window reader.
     """
+    from importlib.metadata import version
+
     import terrio
 
+    # terrio reports declared band scale and offset from 0.12.0 on; older
+    # releases would let calibrated (non-raw) bands pass the raw-DN check.
+    installed = tuple(int(part) for part in version("terrio").split(".")[:2])
+    if installed < (0, 12):
+        raise ImportError(
+            "Reading SAFE bands with the terrio backend requires terrio>=0.12.0; "
+            "upgrade terrio or pass backend='legacy'."
+        )
+    # terrio rasters hold no file handle that needs closing.
     src = terrio.open_raster(str(path), lazy=True)
     meta = (src.band_metadata or [{}])[0]
+    scale, offset = meta.get("scale"), meta.get("offset")
 
     def reader(col_off, row_off, width, height):
         """Read raw DNs and the dataset mask for one window."""
@@ -212,8 +224,8 @@ def _open_band_terrio(path):
         path,
         src.count,
         src.dtype,
-        float(meta.get("scale", 1.0) or 1.0),
-        float(meta.get("offset", 0.0) or 0.0),
+        1.0 if scale is None else float(scale),
+        0.0 if offset is None else float(offset),
         src.crs,
         src.crs_wkt,
         src.transform,

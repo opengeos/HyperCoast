@@ -288,3 +288,15 @@ def test_requires_original_level_2a_metadata(tmp_path):
     """Refuse a folder without MTD_MSIL2A.xml."""
     with pytest.raises(FileNotFoundError, match="MTD_MSIL2A.xml"):
         read_msi_l2a(tmp_path, "B02")
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_rejects_declared_scale(tmp_path, backend):
+    """Reject bands that declare a scale, even a zero one, on both backends."""
+    safe = _safe(tmp_path / "test.SAFE")
+    (band,) = (safe / "GRANULE" / "tile" / "IMG_DATA" / "R10m").glob("*_B02_10m.jp2")
+    for scale in (0.0001, 0.0):
+        with rio.open(band, "r+") as dst:
+            dst.scales = (scale,)
+        with pytest.raises(ValueError, match="raw unsigned DNs"):
+            read_msi_l2a(safe, "B02", backend=backend)
