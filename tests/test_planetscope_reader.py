@@ -15,7 +15,8 @@ from hypercoast.planetscope_reader import read_planetscope_sr
 def make_pair(tmp_path, count=8, offset=0):
     image = tmp_path / "reflectance.tif"
     udm = tmp_path / "udm2.tif"
-    bands = np.full((count, 2, 2), 2500, dtype=np.uint16)
+    bands = np.empty((count, 2, 2), dtype=np.uint16)
+    bands[:] = (1000 * (np.arange(count) + 1)).reshape(-1, 1, 1)
     bands[0, 1, 0] = 0
     quality = np.zeros((8, 2, 2), dtype=np.uint8)
     quality[0, 0, 0] = 1
@@ -60,12 +61,16 @@ def test_native_grid_and_reflectance(tmp_path):
     assert ds.x.values.tolist() == [101.5, 104.5]
     assert ds.y.values.tolist() == [198.5, 195.5]
     assert ds.attrs["transform"] == (3, 0, 100, 0, -3, 200)
-    assert np.all(ds.reflectance[:, 0, 0] == 0.25)
+    np.testing.assert_allclose(ds.reflectance[:, 0, 0], np.arange(1, 9) / 10, rtol=1e-6)
+    assert ds.reflectance.sel(band="coastal_blue")[0, 0] == pytest.approx(0.1)
+    assert ds.reflectance.sel(band="nir")[0, 0] == pytest.approx(0.8)
     assert np.all(np.isnan(ds.reflectance[:, 0, 1]))
     assert np.all(np.isnan(ds.reflectance[:, 1, :]))
     assert ds.udm2_confidence[0, 0] == 82
     relaxed = read_planetscope_sr(*paths, mask="observed")
-    assert np.all(relaxed.reflectance[:, 0, 1] == 0.25)
+    np.testing.assert_allclose(
+        relaxed.reflectance[:, 0, 1], np.arange(1, 9) / 10, rtol=1e-6
+    )
     assert not relaxed.clear[0, 1]
 
 

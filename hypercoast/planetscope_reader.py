@@ -24,6 +24,12 @@ def read_planetscope_sr(reflectance, udm2, *, mask="clear", bounds=None):
     Divide raster DN by 10,000, as specified in the Planet PSScene product
     specification. Both source rasters must have the same CRS and grid.
 
+    This reader uses rasterio directly and does not follow the HyperCoast
+    I/O backend setting yet; a terrio path is tracked in
+    https://github.com/opengeos/HyperCoast/issues/337. Sensor NoData comes
+    from the SR file's nodata tag (0 in Planet deliveries); a file without
+    one treats every pixel as observed apart from UDM2 blackfill.
+
     Args:
         reflectance: Original 8-band PSScene Ortho Analytic SR GeoTIFF.
         udm2: The matching 8-band UDM2 or UDM2.1 GeoTIFF.
