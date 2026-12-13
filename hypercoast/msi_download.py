@@ -37,7 +37,15 @@ def download_msi_l2a(product, out_dir=".", *, access_token=None):
     Returns:
         pathlib.Path: The extracted or existing SAFE directory.
 
-    See [Copernicus token generation](https://documentation.dataspace.copernicus.eu/APIs/Token.html).
+    Raises:
+        ValueError: If the product name, catalogue match, token or archive is
+            invalid.
+        FileExistsError: If an incomplete SAFE already exists in `out_dir`.
+        RuntimeError: If the product is offline or a redirect is invalid.
+        ImportError: If `requests` is not installed.
+
+    Note:
+        See [Copernicus token generation](https://documentation.dataspace.copernicus.eu/APIs/Token.html).
     """
     product = str(product)
     if not re.fullmatch(r"S2[A-Z]_MSIL2A_[A-Za-z0-9_]+\.SAFE", product):
