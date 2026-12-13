@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 import shutil
@@ -33,6 +34,10 @@ _REDIRECTS = {301, 302, 303, 307, 308}
 
 def _delivery_host(url):
     """Check that a delivery URL points at a Planet or cloud storage host.
+
+    This is a coarse guard: the Planet credential is never sent to delivery
+    hosts and every payload is checked as a TIFF or ZIP, so it narrows where
+    data comes from rather than forming a trust boundary.
 
     Args:
         url: Signed delivery URL returned by the Orders API.
@@ -75,7 +80,12 @@ def _publish(staged, output):
         os.link(staged, output)
     except FileExistsError:
         raise
-    except OSError:
+    except OSError as exc:
+        # Real write failures are not a missing hard-link feature.
+        if exc.errno in (errno.ENOSPC, errno.EROFS, errno.EACCES, errno.EDQUOT):
+            raise
+        # Not atomic: a concurrent writer could land between the check and
+        # the rename, which only matters on filesystems without hard links.
         if output.exists():
             raise FileExistsError(output) from None
         os.replace(staged, output)
