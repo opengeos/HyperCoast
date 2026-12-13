@@ -1,3 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 Bingqing Liu -->
+<!-- SPDX-License-Identifier: MIT -->
+
 # PlanetScope native surface reflectance reader
 
 Read 8-band PSScene Ortho Analytic SR and its matching UDM2 or UDM2.1.

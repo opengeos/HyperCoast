@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Bingqing Liu
+#
+# SPDX-License-Identifier: MIT
+
 """Read a paired PlanetScope ortho surface reflectance and UDM2 scene."""
 
 from math import ceil, floor, isfinite

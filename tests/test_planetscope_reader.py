@@ -1,3 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Bingqing Liu
+#
+# SPDX-License-Identifier: MIT
+
+"""PlanetScope SR reader tests on synthetic GeoTIFFs."""
+
 import numpy as np
 import pytest
 import rasterio
