@@ -9,6 +9,20 @@ from pathlib import Path
 import numpy as np
 
 
+def _is_int(value):
+    """Return whether a value is a Python or NumPy integer, excluding booleans.
+
+    Args:
+        value: The value to check.
+
+    Returns:
+        True for integers, False otherwise.
+    """
+    return isinstance(value, (int, np.integer)) and not isinstance(
+        value, (bool, np.bool_)
+    )
+
+
 def _read_aligned(rasterio, path, reference):
     """Read a single-band raster only if its complete grid matches."""
     with rasterio.open(path) as src:
@@ -70,16 +84,10 @@ def train_benthic_labels(
 
     if classifier not in {"auto", "random_forest", "extra_trees"}:
         raise ValueError("Choose auto, random_forest, or extra_trees.")
-    if type(sample_cap) is not int or sample_cap < 2:
+    if not _is_int(sample_cap) or sample_cap < 2:
         raise ValueError("sample_cap must be an integer of at least 2.")
+    sample_cap = int(sample_cap)
     if class_map is not None:
-
-        def _is_int(value):
-            """Accept Python and NumPy integers, but not booleans."""
-            return isinstance(value, (int, np.integer)) and not isinstance(
-                value, (bool, np.bool_)
-            )
-
         if not class_map or any(
             not _is_int(k) or not _is_int(v) or not 0 <= v < 255
             for k, v in class_map.items()

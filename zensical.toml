@@ -74,10 +74,10 @@ nav = [
   ] },
   { "API Reference" = [
     { "annotation module" = "annotation.md" },
-    { "benthic training module" = "benthic_training.md" },
     { "anymap module" = "anymap.md" },
     { "aviris module" = "aviris.md" },
     { "appeears module" = "appeears.md" },
+    { "benthic training module" = "benthic_training.md" },
     { "catalog module" = "catalog.md" },
     { "chla module" = "chla.md" },
     { "cesl module" = "cesl.md" },
