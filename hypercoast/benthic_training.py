@@ -38,7 +38,9 @@ def train_benthic_labels(
 
     Only explicitly labeled, valid pixels are used for training. Input label
     nodata is mandatory and never enters training. This function does not
-    modify the reference image, label raster, or mask.
+    modify the reference image, label raster, or mask. Rasters are read with
+    rasterio directly rather than through ``hypercoast.io_backend``, because
+    the inputs are generic GeoTIFFs rather than sensor products.
 
     Args:
         image: Georeferenced multi-band feature GeoTIFF.
@@ -72,18 +74,74 @@ def train_benthic_labels(
         raise ValueError("Choose auto, random_forest, or extra_trees.")
     if type(sample_cap) is not int or sample_cap < 2:
         raise ValueError("sample_cap must be an integer of at least 2.")
-    if class_map is not None and (
-        not class_map
-        or any(
-            type(k) is not int or type(v) is not int or not 0 <= v < 255
+    if class_map is not None:
+
+        def _is_int(value):
+            """Accept Python and NumPy integers, but not booleans."""
+            return isinstance(value, (int, np.integer)) and not isinstance(
+                value, (bool, np.bool_)
+            )
+
+        if not class_map or any(
+            not _is_int(k) or not _is_int(v) or not 0 <= v < 255
             for k, v in class_map.items()
-        )
-    ):
-        raise ValueError("class_map must map integer labels to codes 0–254.")
+        ):
+            raise ValueError("class_map must map integer labels to codes 0–254.")
+        class_map = {int(k): int(v) for k, v in class_map.items()}
 
     output = Path(output)
-    if output.exists():
-        raise FileExistsError(output)
+    # Reserve the output path atomically so a concurrent call cannot claim it.
+    with open(output, "x"):
+        pass
+    try:
+        return _train(
+            image,
+            labels,
+            output,
+            class_map,
+            valid_mask,
+            groups,
+            classifier,
+            sample_cap,
+            random_state,
+        )
+    except BaseException:
+        output.unlink(missing_ok=True)
+        raise
+
+
+def _train(
+    image,
+    labels,
+    output,
+    class_map,
+    valid_mask,
+    groups,
+    classifier,
+    sample_cap,
+    random_state,
+):
+    """Fit the classifier and write predictions to a reserved output path.
+
+    Args:
+        image: Georeferenced multi-band feature GeoTIFF.
+        labels: Single-band integer label raster on the image grid.
+        output: Output GeoTIFF path, already reserved by the caller.
+        class_map: Validated mapping of input codes to output codes, or None.
+        valid_mask: Optional aligned raster with 1 for usable pixels.
+        groups: Optional aligned positive integer polygon/block IDs.
+        classifier: "random_forest", "extra_trees", or "auto".
+        sample_cap: Maximum training pixels per class.
+        random_state: Reproducible sampling and model seed.
+
+    Returns:
+        The result dictionary described in ``train_benthic_labels``.
+    """
+    import rasterio
+    from sklearn.ensemble import ExtraTreesClassifier, RandomForestClassifier
+    from sklearn.metrics import balanced_accuracy_score
+    from sklearn.model_selection import StratifiedGroupKFold
+
     with rasterio.open(image) as src:
         if src.crs is None:
             raise ValueError("The image must have a CRS.")
@@ -168,10 +226,10 @@ def train_benthic_labels(
                     n_splits=n, shuffle=True, random_state=random_state
                 )
                 folds = [
-                    (tr, te)
-                    for tr, te in cv.split(x, y, g)
-                    if np.array_equal(np.unique(y[tr]), classes)
-                    and np.array_equal(np.unique(y[te]), classes)
+                    (train_idx, test_idx)
+                    for train_idx, test_idx in cv.split(x, y, g)
+                    if np.array_equal(np.unique(y[train_idx]), classes)
+                    and np.array_equal(np.unique(y[test_idx]), classes)
                 ]
                 if len(folds) >= 2:
                     scores = {
@@ -179,10 +237,12 @@ def train_benthic_labels(
                             np.mean(
                                 [
                                     balanced_accuracy_score(
-                                        y[te],
-                                        build(name).fit(x[tr], y[tr]).predict(x[te]),
+                                        y[test_idx],
+                                        build(name)
+                                        .fit(x[train_idx], y[train_idx])
+                                        .predict(x[test_idx]),
                                     )
-                                    for tr, te in folds
+                                    for train_idx, test_idx in folds
                                 ]
                             )
                         )

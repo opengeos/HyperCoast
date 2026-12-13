@@ -85,3 +85,31 @@ def test_invalid_labels(tmp_path):
         with pytest.raises(ValueError, match=reason):
             hc.train_benthic_labels(image, path, out)
     assert not out.exists()
+
+
+def test_numpy_class_map_and_auto_groups(tmp_path):
+    """Accept NumPy integer codes and compare classifiers on group folds."""
+    y, x = np.indices((24, 24))
+    image = _fixture(tmp_path, "image.tif", np.stack((x, y), axis=-1))
+    label = np.full(x.shape, 255, dtype="uint8")
+    label[:, :12] = 1
+    label[:, 12:] = 2
+    labels = _fixture(tmp_path, "labels.tif", label, nodata=255)
+    group = (y // 6 + 1).astype("int32")
+    groups = _fixture(tmp_path, "groups.tif", group)
+    run = hc.train_benthic_labels(
+        image,
+        labels,
+        tmp_path / "out.tif",
+        class_map={np.uint8(1): np.int64(0), np.uint8(2): np.int64(1)},
+        groups=groups,
+        classifier="auto",
+    )
+    assert run["training_pixels"] == {0: 288, 1: 288}
+    assert set(run["group_scores"]) == {"random_forest", "extra_trees"}
+    assert run["classifier"] in run["group_scores"]
+    with pytest.raises(ValueError, match="class_map"):
+        hc.train_benthic_labels(
+            image, labels, tmp_path / "bad.tif", class_map={True: 1, 2: 0}
+        )
+    assert not (tmp_path / "bad.tif").exists()
