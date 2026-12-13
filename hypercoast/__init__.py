@@ -38,6 +38,7 @@ from .pace_water_quality import (
     predict_pace_water_quality,
 )
 from .planetscope import download_planetscope_sr, unpack_planetscope_sr
+from .planetscope_reader import read_planetscope_sr
 from .water_mask import apply_water_mask
 
 __all__ = [name for name in globals() if not name.startswith("_")]

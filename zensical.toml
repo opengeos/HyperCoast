@@ -105,6 +105,7 @@ nav = [
     { "enmap module" = "enmap.md" },
     { "workflows module" = "workflows.md" },
     { "ml module" = "ml.md" },
+    { "planetscope_reader module" = "planetscope_reader.md" },
     { "ui module" = "ui.md" },
     { "moe_vae modules" = [
       { "data_loading module" = "moe_vae/data_loading.md" },
