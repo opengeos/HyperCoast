@@ -39,4 +39,6 @@ from .pace_water_quality import (
 )
 from .water_mask import apply_water_mask
 
+from .planetscope_reader import read_planetscope_sr
+
 __all__ = [name for name in globals() if not name.startswith("_")]
