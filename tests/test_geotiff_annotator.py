@@ -145,3 +145,77 @@ def test_no_hard_links_still_publishes(tmp_path):
         page = hypercoast.open_geotiff_annotator(source, open_browser=False)
     assert page.read_text(encoding="utf-8").rstrip().endswith("</html>")
     assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_source_product_preserves_scene_key(tmp_path):
+    source = _raster(tmp_path / "scene.tif")
+    baseline = hypercoast.open_geotiff_annotator(
+        source, scene_date="2024-10-06", open_browser=False
+    )
+    named = hypercoast.open_geotiff_annotator(
+        source,
+        scene_date="2024-10-06",
+        source_product="S2A_MSIL2A_20241006T191251",
+        open_browser=False,
+    )
+    assert named != baseline
+    old_html = baseline.read_text(encoding="utf-8")
+    new_html = named.read_text(encoding="utf-8")
+    assert (
+        old_html.split("const SCENE='", 1)[1][:20]
+        == new_html.split("const SCENE='", 1)[1][:20]
+    )
+    assert "const SOURCE_PRODUCT=null;" in old_html
+    assert 'const SOURCE_PRODUCT="S2A_MSIL2A_20241006T191251";' in new_html
+    with pytest.raises(ValueError, match="scene identifier"):
+        hypercoast.open_geotiff_annotator(source, source_product="../wrong")
+
+
+def test_named_export_browser_logic(tmp_path):
+    import re
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is needed for the isolated browser JavaScript test.")
+    source = _raster(tmp_path / "scene.tif")
+    page = hypercoast.open_geotiff_annotator(
+        source, source_product="EMIT_L2A_RFL_002_20241015T205926", open_browser=False
+    ).read_text(encoding="utf-8")
+    config = re.search(r"^const SOURCE_PRODUCT=.*$", page, re.MULTILINE).group()
+    start = page.index("async function save(){")
+    end = page.index("c.addEventListener('wheel'", start)
+    js = config + "\n" + page[start:end] + """
+const assert=require('node:assert/strict');
+const SCENE='original-grid', R={g:true,date:'2024-10-15'};
+const collection=()=>({type:'FeatureCollection',features:[{properties:{scene_key:SCENE}}]});
+let blob,filename,downloads=0;
+const setMsg=()=>{};
+const document={createElement:()=>({click(){downloads++;filename=this.download;}})};
+const window={showSaveFilePicker:async opt=>{
+ filename=opt.suggestedName;
+ return {name:filename,createWritable:async()=>({write:async v=>blob=v,close:async()=>{}})};
+}};
+(async()=>{
+ await save();
+ assert.equal(filename,SOURCE_PRODUCT+'_polygon_labels.geojson');
+ const data=JSON.parse(await blob.text());
+ assert.equal(data.source_product,SOURCE_PRODUCT);
+ assert.equal(data.scene_date,R.date);
+ assert.equal(data.features[0].properties.scene_key,SCENE);
+ assert.equal(data.features[0].properties.source_product,SOURCE_PRODUCT);
+ assert.equal(downloads,0);
+ window.showSaveFilePicker=async()=>{throw {name:'AbortError'}};
+ await save();
+ assert.equal(downloads,0);
+ window.showSaveFilePicker=undefined;
+ await save();
+ assert.equal(filename,SOURCE_PRODUCT+'_polygon_labels.geojson');
+ assert.equal(downloads,1);
+ window.showSaveFilePicker=async()=>{throw {name:'TypeError'}};
+ await save();
+ assert.equal(downloads,2);
+})().catch(err=>{console.error(err);process.exitCode=1;});
+"""
+    subprocess.run([node, "-e", js], check=True, timeout=15)

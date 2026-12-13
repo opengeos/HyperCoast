@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Bingqing Liu
+#
+# SPDX-License-Identifier: MIT
+
 """Read original Sentinel-2 MSI Level-2A SAFE surface reflectance."""
 
 from pathlib import Path

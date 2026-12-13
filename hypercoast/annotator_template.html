@@ -16,6 +16,7 @@
 const D=__DATA__, $=id=>document.getElementById(id), c=$('c'), ctx=c.getContext('2d');
 const cls={red:['seagrass',1,'Seagrass','#ff7575'],blue:['non_seagrass',0,'Confirmed non-seagrass','#5ec0ff'],yellow:['unknown',255,'Unsure','#ffdb69']};
 const SCENE='__KEY__', key='polygon-annotator-'+SCENE;
+const SOURCE_PRODUCT=__SOURCE_PRODUCT__;
 let labels=[]; try{labels=JSON.parse(localStorage.getItem(key)||'[]')}catch{}
 let date=$('date').value, R=D[date], mode='draw', type='red', points=[], scale=1, dx=0,dy=0, drag=null, W=0,H=0, hovered=null, fitScale=1;
 // custom-classes-v1
@@ -70,7 +71,43 @@ function area(p){return p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a[
 function valid(p){if(p.length<3||new Set(p.map(v=>v.join(','))).size!==p.length||Math.abs(area(p))<.5)return false;for(let i=0;i<p.length;i++)for(let j=i+2;j<p.length;j++){if(i===0&&j===p.length-1)continue;if(crosses(p[i],p[(i+1)%p.length],p[j],p[(j+1)%p.length]))return false}return true}
 function finish(){if(!valid(points)){setMsg('Use at least three different vertices and avoid crossing edges.');return}labels.push({id:Date.now()+'-'+Math.random().toString(36).slice(2,7),date,type,points});points=[];persist();refresh();setMsg('Polygon saved. Export when finished.')}
 function collection(){return {type:'FeatureCollection',...(R.g?{}:{coordinate_space:'image pixels, top-left origin'}),features:labels.map(a=>{const r=D[a.date],t=cls[a.type],px=a.points.map(p=>[p[0]*r.pixelScale[0],p[1]*r.pixelScale[1]]);let g=null;if(r.g){let ring=a.points.map(p=>geo(p,r).map(v=>+v.toFixed(8)));if(area(ring)<0)ring.reverse();ring.push(ring[0]);g={type:'Polygon',coordinates:[ring]}}return {type:'Feature',id:a.id,properties:{source:'manual_annotation',image:r.name,scene_key:SCENE,display_size:[r.w,r.h],scene_date:r.date,class_name:t[0],class_code:t[1],pixel_vertices:px,display_vertices:a.points},geometry:g}})}}
-function save(){const a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(collection(),null,2)],{type:'application/geo+json'}));a.href=u;a.download=R.g?'image_labels.geojson':'image_pixel_labels.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),2000);setMsg('Label file exported.')}
+async function save(){
+ const data=collection();
+ if (SOURCE_PRODUCT) {
+  data.source_product=SOURCE_PRODUCT;
+  if (R.date) data.scene_date=R.date;
+  for (const feature of data.features) feature.properties.source_product=SOURCE_PRODUCT;
+ }
+ const filename=SOURCE_PRODUCT ? SOURCE_PRODUCT+'_polygon_labels.geojson'
+     : (R.g?'image_labels.geojson':'image_pixel_labels.json');
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/geo+json'});
+ if (SOURCE_PRODUCT && R.g && typeof window.showSaveFilePicker === 'function') {
+  let file;
+  try {
+   file=await window.showSaveFilePicker({
+    id:'hc-'+SCENE, suggestedName:filename,
+    types:[{description:'GeoJSON polygons',accept:{'application/geo+json':['.geojson']}}]
+   });
+  } catch(error) {
+   if (error.name==='AbortError') {setMsg('Save cancelled.');return;}
+   // Any other picker failure (for example, file pages without picker access)
+   // falls back to a normal download below.
+  }
+  if (file) {
+   try {
+    const writer=await file.createWritable();
+    await writer.write(blob);
+    await writer.close();
+    setMsg('Saved '+file.name+'.');
+   } catch {setMsg('Could not finish saving the GeoJSON.');}
+   return;
+  }
+ }
+ const a=document.createElement('a'),u=URL.createObjectURL(blob);
+ a.href=u;a.download=filename;a.click();
+ setTimeout(()=>URL.revokeObjectURL(u),2000);
+ setMsg('Exported '+filename+'.');
+}
 c.addEventListener('wheel',e=>{e.preventDefault();const [x,y]=local(e);zoom(Math.exp(-e.deltaY*.0015),x,y)},{passive:false});
 c.onpointerdown=e=>{if(e.button!==0&&e.button!==1)return;const [x,y]=local(e);drag={x,y,dx,dy,pan:mode==='pan'||e.shiftKey||e.button===1};c.focus();c.setPointerCapture(e.pointerId)}
 c.onpointermove=e=>{const [x,y]=local(e);if(drag?.pan){dx=drag.dx+x-drag.x;dy=drag.dy+y-drag.y;render()}const p=toImage(x,y);if(onImage(p)){$('coords').textContent=(R.g?geo(p,R).map(v=>v.toFixed(5)):p.map((v,i)=>Math.round(v*R.pixelScale[i]))).join(', ')+' · Wheel to zoom · Shift+drag to pan'}}
@@ -100,8 +137,10 @@ $('file').onchange=async()=>{
   before=new Set(Object.keys(cls));
   const data=JSON.parse(text);
   if(data?.type!=='FeatureCollection'||!Array.isArray(data.features))throw Error();
+  if (SOURCE_PRODUCT && data.source_product && data.source_product!==SOURCE_PRODUCT) throw Error();
   const a=data.features.map(f=>{
    const p=f.properties||{};
+   if (SOURCE_PRODUCT && p.source_product && p.source_product!==SOURCE_PRODUCT) throw Error();
    // Display vertices are only meaningful in the exact preview grid they were drawn on.
    const d=Object.keys(D).find(k=>D[k].name===p.image&&p.scene_key===SCENE&&Array.isArray(p.display_size)&&p.display_size[0]===D[k].w&&p.display_size[1]===D[k].h);
    const custom=Number.isInteger(p.class_code)&&p.class_code>=2&&p.class_code<255;
