@@ -1,3 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Bingqing Liu
+#
+# SPDX-License-Identifier: MIT
+
+"""PlanetScope order download tests with mocked HTTP."""
+
 from unittest.mock import Mock
 
 import pytest
@@ -113,6 +119,7 @@ def test_preserves_existing_files(monkeypatch, tmp_path):
         (Response(headers={"Content-Length": "999"}), RuntimeError, "truncated"),
         (Response(body=b"not a tiff"), ValueError, "TIFF"),
         (Response(status=403), RuntimeError, r"\(403\)"),
+        (Response(status=302), RuntimeError, "without a location"),
     ],
 )
 def test_invalid_download_never_publishes(

@@ -1,3 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 Bingqing Liu -->
+<!-- SPDX-License-Identifier: MIT -->
+
 # PlanetScope orthorectified surface reflectance
 
 This workflow uses **8-band PSScene Ortho Analytic Surface

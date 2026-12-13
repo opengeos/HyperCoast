@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Bingqing Liu
+#
+# SPDX-License-Identifier: MIT
+
 """Read-only download of already delivered PlanetScope scene products."""
 
 from __future__ import annotations
@@ -11,7 +15,10 @@ from urllib.parse import urljoin, urlsplit
 from uuid import UUID
 from zipfile import ZipFile
 
-import requests
+try:  # requests is unavailable in Pyodide; only downloads need it.
+    import requests
+except ImportError:  # pragma: no cover
+    requests = None  # type: ignore[assignment]
 
 _ORDERS = "https://api.planet.com/compute/ops/orders/v2"
 _SCENE = r"(?P<scene>\d{8}_\d{6}_\d{2}_[a-z0-9]+)"
@@ -25,6 +32,14 @@ _REDIRECTS = {301, 302, 303, 307, 308}
 
 
 def _delivery_host(url):
+    """Check that a delivery URL points at a Planet or cloud storage host.
+
+    Args:
+        url: Signed delivery URL returned by the Orders API.
+
+    Raises:
+        ValueError: If the URL is not plain HTTPS to an expected host.
+    """
     parsed = urlsplit(url)
     host = parsed.hostname or ""
     if (
@@ -43,12 +58,33 @@ def _delivery_host(url):
 
 
 def _unsigned(request):
-    """Suppress requests' ambient netrc authentication for signed assets."""
+    """Suppress requests' ambient netrc authentication for signed assets.
+
+    Args:
+        request: The prepared request.
+
+    Returns:
+        The request, unchanged and without an Authorization header.
+    """
     return request
 
 
 def _save_asset(url, output, *, archive=False):
-    """Stream a signed URL without sending the account credential to delivery hosts."""
+    """Stream a signed URL without sending the account credential to delivery hosts.
+
+    Args:
+        url: Signed delivery URL.
+        output: Destination path; must not exist yet.
+        archive: Skip the TIFF signature check for a ZIP delivery.
+
+    Returns:
+        The output path.
+
+    Raises:
+        FileExistsError: If the output already exists.
+        ValueError: If the host is unexpected or the payload is not a TIFF.
+        RuntimeError: If the download fails, is empty or is truncated.
+    """
     output.parent.mkdir(parents=True, exist_ok=True)
     if output.exists():
         raise FileExistsError(output)
@@ -65,7 +101,12 @@ def _save_asset(url, output, *, archive=False):
                     timeout=(15, 120),
                 ) as response:
                     if response.status_code in _REDIRECTS:
-                        url = urljoin(url, response.headers["Location"])
+                        location = response.headers.get("Location")
+                        if not location:
+                            raise RuntimeError(
+                                "Planet returned a redirect without a location."
+                            )
+                        url = urljoin(url, location)
                         continue
                     response.raise_for_status()
                     if response.status_code != 200:
@@ -114,7 +155,16 @@ def download_planetscope_sr(order_id, out_dir="data", *, api_key=None):
 
     Returns:
         A mapping from scene ID to `{"reflectance": Path, "udm2": Path}`.
+
+    Raises:
+        ImportError: If `requests` is not installed.
+        ValueError: If no API key is set, the order lacks the 8-band bundle,
+            or the delivery has no matched SR and UDM2 pairs.
+        RuntimeError: If the order is not successful or a download fails.
+        FileExistsError: If an output file already exists.
     """
+    if requests is None:
+        raise ImportError("Downloading PlanetScope orders requires requests.")
     order_id = str(UUID(str(order_id)))
     api_key = api_key or os.environ.get("PL_API_KEY")
     if not api_key:
@@ -167,6 +217,17 @@ def download_planetscope_sr(order_id, out_dir="data", *, api_key=None):
 
 
 def _select_pairs(entries):
+    """Pair 8-band SR TIFFs with their UDM2 TIFFs by scene ID.
+
+    Args:
+        entries: Iterable of `(basename, reference)` tuples.
+
+    Returns:
+        A mapping from scene ID to `{"reflectance": (name, ref), "udm2": (name, ref)}`.
+
+    Raises:
+        ValueError: If a scene is ambiguous, none is found, or a mask is missing.
+    """
     selected = {}
     masks = {}
     for name, reference in entries:
@@ -200,6 +261,18 @@ def _select_pairs(entries):
 
 
 def _paths(pairs, dest):
+    """Map selected pairs to output paths and refuse existing files.
+
+    Args:
+        pairs: Output of `_select_pairs`.
+        dest: Output directory.
+
+    Returns:
+        A mapping from scene ID to `{"reflectance": Path, "udm2": Path}`.
+
+    Raises:
+        FileExistsError: If any output file already exists.
+    """
     paths = {
         scene: {key: dest / pair[0] for key, pair in files.items()}
         for scene, files in pairs.items()
@@ -216,6 +289,17 @@ def unpack_planetscope_sr(archive, out_dir="data"):
 
     This operation is local and requires no Planet account. Only matched,
     original-filename TIFFs are exported. The ZIP is not changed.
+
+    Args:
+        archive: Path to a delivered Planet ZIP.
+        out_dir: Output directory for the extracted TIFFs.
+
+    Returns:
+        A mapping from scene ID to `{"reflectance": Path, "udm2": Path}`.
+
+    Raises:
+        ValueError: If pairs are missing or a member is not a TIFF.
+        FileExistsError: If an output file already exists.
     """
     with ZipFile(archive) as package:
         entries = [
