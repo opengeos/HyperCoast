@@ -92,6 +92,7 @@ nav = [
     { "hypercoast module" = "hypercoast.md" },
     { "msi module" = "msi.md" },
     { "msi_download module" = "msi_download.md" },
+    { "msi_l2a module" = "msi_l2a.md" },
     { "msi_water_quality module" = "msi_water_quality.md" },
     { "neon module" = "neon.md" },
     { "pace module" = "pace.md" },
