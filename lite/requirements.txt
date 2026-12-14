@@ -1,5 +1,5 @@
 # Builds and tests the JupyterLite site served at /lite/.
-anywidget>=0.9.0
+anywidget>=0.11.0
 ipywidgets>=8.1.9
 jupyter-server==2.21.2
 jupyterlite-core==0.8.7
