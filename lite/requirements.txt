@@ -1,6 +1,6 @@
 # Builds and tests the JupyterLite site served at /lite/.
 anywidget>=0.9.0
-ipywidgets>=8.0.0
+ipywidgets>=8.1.9
 jupyter-server==2.21.2
 jupyterlite-core==0.8.7
 # Pinned to Pyodide 0.29 to match terrio's Pyodide wheel release.
