@@ -6,4 +6,4 @@ jupyterlite-core==0.8.7
 # Pinned to Pyodide 0.29 to match terrio's Pyodide wheel release.
 jupyterlite-pyodide-kernel==0.8.0b0
 libarchive-c==5.3
-playwright==1.64.1
+playwright==1.66.0
