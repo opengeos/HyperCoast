@@ -71,9 +71,11 @@ def _fill_centers(values):
 
     Each missing center next to a finite one (in any of the 8 directions) is
     set to the mean of the linear extrapolations ``2 * a - b`` from every
-    direction whose two nearest centers ``a`` and ``b`` are finite. This is
-    exact on an affine grid and reaches only one pixel beyond the located
-    swath, so distant or sparse geolocation never shapes a visible cell.
+    direction whose two nearest centers ``a`` and ``b`` are finite. A second
+    pass, over the filled centers, covers corners where a hole and the swath
+    edge meet. This is exact on an affine grid and reaches at most two pixels
+    beyond the located swath, so distant geolocation never shapes a visible
+    cell.
 
     Args:
         values: 2-D array of cell centers with NaN where geolocation is missing.
@@ -81,25 +83,25 @@ def _fill_centers(values):
     Returns:
         numpy.ndarray: A copy with the bordering missing centers filled.
     """
-    values = np.asarray(values, dtype=float)
-    rows, cols = values.shape
-    padded = np.pad(values, 2, constant_values=np.nan)
+    filled = np.array(values, dtype=float)
+    rows, cols = filled.shape
+    for _ in range(2):
+        padded = np.pad(filled, 2, constant_values=np.nan)
 
-    def shifted(di, dj):
-        return padded[2 + di : 2 + di + rows, 2 + dj : 2 + dj + cols]
+        def shifted(di, dj):
+            return padded[2 + di : 2 + di + rows, 2 + dj : 2 + dj + cols]
 
-    total = np.zeros_like(values)
-    count = np.zeros(values.shape, dtype=int)
-    for di in (-1, 0, 1):
-        for dj in (-1, 0, 1):
-            if di or dj:
-                estimate = 2 * shifted(di, dj) - shifted(2 * di, 2 * dj)
-                usable = np.isfinite(estimate)
-                total[usable] += estimate[usable]
-                count += usable
-    filled = values.copy()
-    fill = ~np.isfinite(values) & (count > 0)
-    filled[fill] = total[fill] / count[fill]
+        total = np.zeros_like(filled)
+        count = np.zeros(filled.shape, dtype=int)
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                if di or dj:
+                    estimate = 2 * shifted(di, dj) - shifted(2 * di, 2 * dj)
+                    usable = np.isfinite(estimate)
+                    total[usable] += estimate[usable]
+                    count += usable
+        fill = ~np.isfinite(filled) & (count > 0)
+        filled[fill] = total[fill] / count[fill]
     return filled
 
 
