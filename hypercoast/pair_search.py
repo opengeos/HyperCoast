@@ -120,7 +120,8 @@ def _emit_footprint(item, origin, polygon, union):
 
 def search_emit_s2_pairs(
     bbox, temporal, *, level="L2A", emit_version="002",
-    max_time_gap_hours=48, min_overlap_fraction=0.0, limit=20, timeout=60,
+    max_time_gap_hours=48, min_overlap_fraction=0.0, max_cloud_cover=None,
+    limit=20, timeout=60,
 ):
     """Find time-matched EMIT and Sentinel-2 scenes with shared AOI coverage.
 
@@ -136,6 +137,9 @@ def search_emit_s2_pairs(
         emit_version: NASA collection version, defaults to "002".
         max_time_gap_hours: Maximum absolute start-time separation.
         min_overlap_fraction: Minimum joint footprint fraction of the AOI.
+        max_cloud_cover: Optional exclusive upper limit (0–100 percent)
+            for scene-wide catalog cloud cover on both sensors. When set,
+            scenes with missing or invalid cloud metadata are excluded.
         limit: Maximum number of ranked matches, or None for all matches.
         timeout: Timeout in seconds per catalog request.
 
@@ -177,6 +181,10 @@ def search_emit_s2_pairs(
         raise ValueError("max_time_gap_hours must be finite and nonnegative.")
     if not 0 <= min_overlap_fraction <= 1:
         raise ValueError("min_overlap_fraction must be between 0 and 1.")
+    if max_cloud_cover is not None:
+        max_cloud_cover = _cloud(max_cloud_cover)
+        if max_cloud_cover is None:
+            raise ValueError("max_cloud_cover must be between 0 and 100 percent.")
     if limit is not None and (type(limit) is not int or limit < 1):
         raise ValueError("limit must be a positive integer or None.")
     gap = timedelta(hours=max_time_gap_hours)
@@ -194,10 +202,13 @@ def search_emit_s2_pairs(
 
     emits = []
     for item in _emit_items(emit_type, str(emit_version), bounds, start, end, timeout):
+        emit_cloud = _cloud(item.get("cloud_cover"))
+        if max_cloud_cover is not None and (emit_cloud is None or emit_cloud >= max_cloud_cover):
+            continue
         footprint = _emit_footprint(item, origin, Polygon, unary_union).intersection(aoi)
         t = _utc(item["time_start"])
         if not footprint.is_empty and footprint.area > 0 and start <= t <= end:
-            emits.append((item, t, footprint))
+            emits.append((item, t, footprint, emit_cloud))
     if not emits:
         return []
 
@@ -216,7 +227,9 @@ def search_emit_s2_pairs(
             (_cloud(a.get("Value")) for a in s2.get("Attributes", [])
              if a.get("Name") == "cloudCover"), None,
         )
-        for emit, emit_time, emit_foot in emits:
+        if max_cloud_cover is not None and (s2_cloud is None or s2_cloud >= max_cloud_cover):
+            continue
+        for emit, emit_time, emit_foot, emit_cloud in emits:
             delta = abs(s2_time - emit_time)
             identity = (emit["id"], s2["Id"])
             if delta > gap or identity in seen:
@@ -234,7 +247,7 @@ def search_emit_s2_pairs(
                 "emit_product": emit.get("producer_granule_id") or emit["title"],
                 "emit_level": level,
                 "emit_datetime": _iso(emit_time),
-                "emit_cloud_cover": _cloud(emit.get("cloud_cover")),
+                "emit_cloud_cover": emit_cloud,
                 "s2_id": s2["Id"],
                 "s2_product": s2["Name"],
                 "s2_level": s2_level,

@@ -15,6 +15,7 @@ pairs = search_emit_s2_pairs(
     level="L2A",
     max_time_gap_hours=48,
     min_overlap_fraction=0.1,
+    max_cloud_cover=25,
 )
 ```
 
@@ -24,6 +25,12 @@ top-of-atmosphere reflectance. The latter are different physical
 quantities, not equivalent model inputs. EMIT uses collection version
 `002` by default. The `temporal` range constrains EMIT; Sentinel-2
 prospects may fall outside it within the requested tolerance.
+
+Set `max_cloud_cover=25` to require **both scenes** to report less than
+25% cloud cover, or use 30 for a less restrictive search. Scenes with
+missing cloud metadata are excluded when the filter is on. Leave it
+unset to include any cloud percentage. These are scene-wide catalog
+values, not measurements within the AOI.
 
 The coverage statistic is the geometric intersection of both scene
 footprints and the AOI divided by the AOI area. A good geometric match

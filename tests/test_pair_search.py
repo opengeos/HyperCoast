@@ -85,3 +85,32 @@ def test_pagination_before_rank_and_rejects_duplicate_matches(monkeypatch):
         (0, 0, 1, 1), ("2024-01-01", "2024-01-01"), limit=1,
     )
     assert [x["s2_id"] for x in out] == ["best"]
+
+
+
+def test_cloud_limit_checks_both_sensors_before_ranking(monkeypatch):
+    emit_scenes = [
+        dict(emit(), id="E-clear", cloud_cover=13),
+        dict(emit(), id="E-cloudy", cloud_cover=60),
+        dict(emit(), id="E-at-limit", cloud_cover=25),
+        dict(emit(), id="E-missing", cloud_cover=None),
+    ]
+    s2_scenes = [
+        s2("S-cloudy", 0, 1, "2024-01-01T23:01:00Z", 90),
+        s2("S-missing", 0, 1, "2024-01-01T23:02:00Z"),
+        s2("S-at-limit", 0, 1, "2024-01-01T23:03:00Z", 25),
+        s2("S-clear", 0, 1, "2024-01-01T23:04:00Z", "24.9"),
+    ]
+
+    def query(url, params, timeout, headers=None):
+        if url == pair_search._CMR:
+            return {"feed": {"entry": emit_scenes}}, {}
+        return {"value": s2_scenes}, {}
+
+    monkeypatch.setattr(pair_search, "_get_json", query)
+    args = (0, 0, 1, 1), ("2024-01-01", "2024-01-01")
+    pairs = pair_search.search_emit_s2_pairs(*args, max_cloud_cover=25, limit=1)
+    assert [(p["emit_id"], p["s2_id"]) for p in pairs] == [("E-clear", "S-clear")]
+    pairs = pair_search.search_emit_s2_pairs(*args, max_cloud_cover=30)
+    assert len(pairs) == 4
+    assert pair_search.search_emit_s2_pairs(*args, max_cloud_cover=0) == []
