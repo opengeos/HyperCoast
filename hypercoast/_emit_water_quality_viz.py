@@ -38,6 +38,24 @@ _DEFAULT_LIMITS = {
 }
 
 
+def _rgb_bands(source):
+    """Prefer the historical triplet, otherwise use distinct visible channels."""
+    historical = ["rhos_664", "rhos_552", "rhos_470"]
+    if all(band in source for band in historical):
+        return historical
+    from ._emit_l2w_rgb import _band
+
+    # Nonoverlapping channel windows exclude nonvisible substitutes.
+    channels = ((665, (600, 700)), (560, (520, 590)), (490, (440, 510)))
+    try:
+        return [
+            _band(source, "rhos", target, limits=limits)[1]
+            for target, limits in channels
+        ]
+    except ValueError:
+        return None
+
+
 def _cell_edges(centers, axis):
     """Infer shared cell edges from centers, extrapolating the outer half pixel."""
     values = np.moveaxis(centers, axis, 0)
@@ -94,6 +112,8 @@ def viz_emit_water_quality(
         acdom: CDOM absorption at 440 nm DataArray (m^-1) on the same grid.
         l2w: Optional ACOLITE L2W path. If its matching L2R file exists,
             use its rhos red, green and blue bands as a display background.
+            Prefer 664/552/470 nm when all are present; otherwise select the
+            nearest available bands within distinct visible RGB ranges.
         figsize: Figure width and height in inches.
         limits: Optional dict overriding the color limits, keyed by "chla",
             "tss" or "acdom", each a (vmin, vmax) pair. Defaults are
@@ -132,8 +152,8 @@ def viz_emit_water_quality(
             )
         elif l2r.is_file():
             with xr.open_dataset(l2r) as source:
-                bands = ["rhos_664", "rhos_552", "rhos_470"]
-                if _same_grid(chla, source) and all(b in source for b in bands):
+                bands = _rgb_bands(source)
+                if bands is not None and _same_grid(chla, source):
                     values = source[bands].to_array().transpose(*grid_dims, "variable")
                     # Leave pixels without finite reflectance transparent;
                     # test before clipping, which would map +/-inf into range.

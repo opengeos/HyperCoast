@@ -35,3 +35,8 @@ hypercoast.viz_emit_water_quality(
 
 This uses the native two-dimensional geolocation to locate each pixel. It
 does not resample or change the retrievals, and does not require a basemap.
+
+A matching ACOLITE L2R file can supply the true-color background in both
+plot modes. The plot keeps the legacy 664/552/470 nm triplet when available;
+otherwise, it selects nearby bands within distinct visible red, green, and
+blue ranges (for example, 664/559/492 nm in the full coastal Texas scene).

@@ -152,3 +152,52 @@ def test_emit_geographic_plot_places_rgb_on_same_grid(layers, tmp_path):
         assert rgb.get_facecolors()[2, 3] == 0
     finally:
         plt.close(fig)
+
+
+@pytest.mark.parametrize("georeferenced", [False, True])
+def test_emit_viz_uses_available_texas_rgb_bands(layers, tmp_path, georeferenced):
+    import matplotlib.pyplot as plt
+
+    base = layers[0] / 100
+    xr.Dataset(
+        {
+            "rhos_664": base,
+            "rhos_559": 2 * base,
+            "rhos_492": 3 * base,
+            "rhos_865": 99 * base,
+        }
+    ).to_netcdf(tmp_path / "scene_L2R.nc")
+    fig = viz_emit_water_quality(
+        *layers, l2w=tmp_path / "scene_L2W.nc", georeferenced=georeferenced
+    )
+    try:
+        if georeferenced:
+            fig.canvas.draw()
+            rgb, estimate = fig.axes[0].collections
+            np.testing.assert_array_equal(
+                rgb.get_coordinates(), estimate.get_coordinates()
+            )
+            colors = rgb.get_facecolors().reshape(2, 2, 4)
+        else:
+            colors = fig.axes[0].images[0].get_array()
+        np.testing.assert_allclose(
+            colors[0, 0], [*(np.array([0.01, 0.02, 0.03]) / 0.15), 1]
+        )
+        assert colors[1, 0, 3] == 0
+    finally:
+        plt.close(fig)
+
+
+def test_emit_viz_does_not_use_nir_as_a_missing_blue_band(layers, tmp_path):
+    import matplotlib.pyplot as plt
+
+    base = layers[0] / 100
+    xr.Dataset({"rhos_664": base, "rhos_559": base, "rhos_865": base}).to_netcdf(
+        tmp_path / "scene_L2R.nc"
+    )
+    with pytest.warns(UserWarning, match="Skipping RGB"):
+        fig = viz_emit_water_quality(*layers, l2w=tmp_path / "scene_L2W.nc")
+    try:
+        assert len(fig.axes[0].images) == 1
+    finally:
+        plt.close(fig)
