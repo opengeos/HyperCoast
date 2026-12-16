@@ -10,7 +10,19 @@ import numpy as np
 
 
 def _grid_ratio(low, high):
-    """Validate grids and return the integer resolution ratio."""
+    """Validate that two rasters share a grid and return their resolution ratio.
+
+    Args:
+        low: Open rasterio dataset for the low-resolution input.
+        high: Open rasterio dataset for the high-resolution guidance input.
+
+    Returns:
+        The integer ratio between the low and high pixel sizes (at least 2).
+
+    Raises:
+        ValueError: If the CRS, grid orientation, dtypes, bounds or ratio do
+            not match the requirements of ``fuse_aligned_rasters``.
+    """
     if low.crs is None or not low.crs.is_projected or low.crs != high.crs:
         raise ValueError("Inputs must have the same projected CRS.")
     for raster in (low, high):
@@ -46,7 +58,19 @@ def _grid_ratio(low, high):
 
 
 def _read_tile(source, row, col, size, window_type):
-    """Read an in-bounds, mask-aware intersection into a fixed NaN-padded tile."""
+    """Read an in-bounds, mask-aware intersection into a fixed NaN-padded tile.
+
+    Args:
+        source: Open rasterio dataset to read from.
+        row: Top row of the tile in source pixels; may be negative.
+        col: Left column of the tile in source pixels; may be negative.
+        size: Side length of the square tile in source pixels.
+        window_type: The ``rasterio.windows.Window`` class.
+
+    Returns:
+        A float32 array of shape ``(source.count, size, size)`` with NaN for
+        masked, non-finite and out-of-bounds pixels.
+    """
     t = np.full((source.count, size, size), np.nan, dtype=np.float32)
     top, left = max(row, 0), max(col, 0)
     bottom, right = min(row + size, source.height), min(col + size, source.width)
@@ -169,7 +193,9 @@ def fuse_aligned_rasters(
                     for col in range(0, low.width, tile_size):
                         h = min(tile_size, low.height - row)
                         w = min(tile_size, low.width - col)
-                        low_tile = _read_tile(low, row - halo, col - halo, padded, Window)
+                        low_tile = _read_tile(
+                            low, row - halo, col - halo, padded, Window
+                        )
                         high_tile = _read_tile(
                             high,
                             (row - halo) * ratio,
@@ -215,11 +241,24 @@ def fuse_aligned_rasters(
                                 col * ratio, row * ratio, w * ratio, h * ratio
                             ),
                         )
+        # NamedTemporaryFile creates the file as 0600; give the published
+        # output the same umask-based mode a direct write would have.
+        umask = os.umask(0)
+        os.umask(umask)
+        os.chmod(tmp, 0o666 & ~umask)
         if overwrite:
             os.replace(tmp, out_path)
         else:
-            # Atomic no-clobber publication on the same filesystem.
-            os.link(tmp, out_path)
+            try:
+                # Atomic no-clobber publication on the same filesystem.
+                os.link(tmp, out_path)
+            except FileExistsError:
+                raise
+            except OSError:
+                # Filesystems without hard links (FAT, some network mounts).
+                if out_path.exists():
+                    raise FileExistsError(out_path) from None
+                os.replace(tmp, out_path)
         return out_path
     finally:
         if tmp is not None:

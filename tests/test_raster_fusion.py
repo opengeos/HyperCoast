@@ -104,3 +104,26 @@ def test_dataset_mask_is_respected(tmp_path):
     with rasterio.open(out) as f:
         assert np.isfinite(f.read()).sum() == 8
         assert not f.read_masks(1)[1, 1]
+
+
+def test_publish_without_hard_links_and_with_umask_mode(tmp_path, monkeypatch):
+    import os
+    import stat
+
+    l, h, out = (tmp_path / n for n in ("low.tif", "high.tif", "out.tif"))
+    _write(l, np.ones((1, 1, 1), np.float32), 60)
+    _write(h, np.ones((1, 3, 3), np.float32), 20)
+
+    def no_link(src, dst):
+        raise OSError("hard links not supported")
+
+    monkeypatch.setattr(os, "link", no_link)
+    hypercoast.fuse_aligned_rasters(l, h, out, lambda a, b: np.ones_like(b))
+    assert out.exists()
+    assert set(tmp_path.iterdir()) == {l, h, out}
+    with pytest.raises(FileExistsError):
+        hypercoast.fuse_aligned_rasters(l, h, out, lambda a, b: np.ones_like(b))
+    if os.name == "posix":
+        umask = os.umask(0)
+        os.umask(umask)
+        assert stat.S_IMODE(out.stat().st_mode) == 0o666 & ~umask

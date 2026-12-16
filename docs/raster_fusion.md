@@ -28,3 +28,4 @@ inside the callback. The output contains NoData where either input lacks
 support. Only the core of each tile is written; an optional halo supplies
 additional model context. No model or weights are included.
 
+::: hypercoast.raster_fusion
