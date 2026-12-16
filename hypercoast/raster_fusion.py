@@ -7,8 +7,6 @@ from pathlib import Path
 from typing import Callable
 
 import numpy as np
-import rasterio
-from rasterio.windows import Window
 
 
 def _grid_ratio(low, high):
@@ -47,13 +45,13 @@ def _grid_ratio(low, high):
     return ratio
 
 
-def _read_tile(source, row, col, size):
+def _read_tile(source, row, col, size, window_type):
     """Read an in-bounds, mask-aware intersection into a fixed NaN-padded tile."""
     t = np.full((source.count, size, size), np.nan, dtype=np.float32)
     top, left = max(row, 0), max(col, 0)
     bottom, right = min(row + size, source.height), min(col + size, source.width)
     data = source.read(
-        window=Window(left, top, right - left, bottom - top),
+        window=window_type(left, top, right - left, bottom - top),
         masked=True,
         out_dtype="float32",
     ).filled(np.nan)
@@ -78,6 +76,7 @@ def fuse_aligned_rasters(
     north-up grids; the high grid must be an integer multiple (at least 2)
     of the low grid in both dimensions. This function does not reproject,
     normalize, or interpret bands. The caller supplies those decisions.
+    This function requires the optional rasterio dependency from the legacy extra.
 
     Args:
         low_res_path: Input raster whose bands are reconstructed.
@@ -107,6 +106,13 @@ def fuse_aligned_rasters(
     tile_size, halo = int(tile_size), int(halo)
     if not callable(predictor):
         raise TypeError("predictor must be callable.")
+    try:
+        import rasterio
+        from rasterio.windows import Window
+    except ImportError as exc:
+        raise ImportError(
+            "fuse_aligned_rasters requires rasterio; install hypercoast[legacy]."
+        ) from exc
     low_res_path, high_res_path, out_path = map(
         Path, (low_res_path, high_res_path, out_path)
     )
@@ -163,12 +169,13 @@ def fuse_aligned_rasters(
                     for col in range(0, low.width, tile_size):
                         h = min(tile_size, low.height - row)
                         w = min(tile_size, low.width - col)
-                        low_tile = _read_tile(low, row - halo, col - halo, padded)
+                        low_tile = _read_tile(low, row - halo, col - halo, padded, Window)
                         high_tile = _read_tile(
                             high,
                             (row - halo) * ratio,
                             (col - halo) * ratio,
                             padded * ratio,
+                            Window,
                         )
                         crop = (
                             slice(border, border + h * ratio),
