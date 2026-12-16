@@ -66,6 +66,52 @@ def _cell_edges(centers, axis):
     return np.moveaxis(edges, 0, axis)
 
 
+def _fill_centers(values):
+    """Extrapolate missing centers that border a located center.
+
+    Each missing center next to a finite one (in any of the 8 directions) is
+    set to the mean of the linear extrapolations ``2 * a - b`` from every
+    direction whose two nearest centers ``a`` and ``b`` are finite. Passes
+    repeat over the filled centers until every center bordering a located one
+    is filled (a notch or a hole next to the swath edge can need several), or
+    nothing more can be filled. Each pass is local and exact on an affine
+    grid, and only centers bordering located ones shape a visible cell.
+
+    Args:
+        values: 2-D array of cell centers with NaN where geolocation is missing.
+
+    Returns:
+        numpy.ndarray: A copy with the bordering missing centers filled.
+    """
+    filled = np.array(values, dtype=float)
+    rows, cols = filled.shape
+    located = np.pad(np.isfinite(filled), 1)
+    needed = np.zeros(filled.shape, dtype=bool)
+    for di in range(3):
+        for dj in range(3):
+            needed |= located[di : di + rows, dj : dj + cols]
+    while (needed & ~np.isfinite(filled)).any():
+        padded = np.pad(filled, 2, constant_values=np.nan)
+
+        def shifted(di, dj):
+            return padded[2 + di : 2 + di + rows, 2 + dj : 2 + dj + cols]
+
+        total = np.zeros_like(filled)
+        count = np.zeros(filled.shape, dtype=int)
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                if di or dj:
+                    estimate = 2 * shifted(di, dj) - shifted(2 * di, 2 * dj)
+                    usable = np.isfinite(estimate)
+                    total[usable] += estimate[usable]
+                    count += usable
+        fill = ~np.isfinite(filled) & (count > 0)
+        if not fill.any():
+            break
+        filled[fill] = total[fill] / count[fill]
+    return filled
+
+
 def _geographic_mesh(lat, lon):
     """Return cell corners plus a mask of cells with complete geolocation."""
     lat, lon = np.asarray(lat, dtype=float), np.asarray(lon, dtype=float)
@@ -80,8 +126,11 @@ def _geographic_mesh(lat, lon):
     # not create a polygon that wraps across the world.
     origin = lon[valid][0]
     lon = (lon - origin + 180) % 360 - 180 + origin
+    # Fill missing centers that border the swath before deriving edges, so
+    # a hole in the geolocation omits only its own cell rather than every
+    # cell that shares a corner with it.
     x, y = (
-        _cell_edges(_cell_edges(np.where(valid, values, np.nan), 1), 0)
+        _cell_edges(_cell_edges(_fill_centers(np.where(valid, values, np.nan)), 1), 0)
         for values in (lon, lat)
     )
     corners = np.isfinite(x) & np.isfinite(y)
@@ -121,7 +170,9 @@ def viz_emit_water_quality(
         georeferenced: Plot on longitude and latitude axes using the native
             swath coordinates instead of row and column positions. This is a
             static figure, does not require a basemap, and does not regrid the
-            retrievals. Cells without complete geolocation are transparent.
+            retrievals. Cells without geolocation are transparent. A scene
+            that crosses the antimeridian keeps continuous longitudes, which
+            can run past +/-180.
 
     Returns:
         The Matplotlib Figure. This function does not change retrieval values.
@@ -172,6 +223,12 @@ def viz_emit_water_quality(
         lat = chla["lat"].transpose(*grid_dims)
         lon = chla["lon"].transpose(*grid_dims)
         x, y, located = _geographic_mesh(lat, lon)
+        used = np.zeros(x.shape, dtype=bool)
+        for di in (0, 1):
+            for dj in (0, 1):
+                used[di : di + located.shape[0], dj : dj + located.shape[1]] |= located
+        x_limits = (x[used].min(), x[used].max())
+        y_limits = (y[used].min(), y[used].max())
 
     fig, axes = plt.subplots(
         1,
@@ -207,6 +264,9 @@ def viz_emit_water_quality(
             m = ax.pcolormesh(
                 x, y, displayed, shading="flat", rasterized=True, **render
             )
+            # Padding corners outside the swath must not widen the frame.
+            ax.set_xlim(*x_limits)
+            ax.set_ylim(*y_limits)
             ax.set_xlabel("Longitude (°)")
             if i == 0:
                 ax.set_ylabel("Latitude (°)")
