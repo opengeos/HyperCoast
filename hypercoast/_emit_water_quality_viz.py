@@ -38,7 +38,72 @@ _DEFAULT_LIMITS = {
 }
 
 
-def viz_emit_water_quality(chla, tss, acdom, *, l2w=None, figsize=(14, 5), limits=None):
+def _rgb_bands(source):
+    """Prefer the historical triplet, otherwise use distinct visible channels."""
+    historical = ["rhos_664", "rhos_552", "rhos_470"]
+    if all(band in source for band in historical):
+        return historical
+    from ._emit_l2w_rgb import _band
+
+    # Nonoverlapping channel windows exclude nonvisible substitutes.
+    channels = ((665, (600, 700)), (560, (520, 590)), (490, (440, 510)))
+    try:
+        return [
+            _band(source, "rhos", target, limits=limits)[1]
+            for target, limits in channels
+        ]
+    except ValueError:
+        return None
+
+
+def _cell_edges(centers, axis):
+    """Infer shared cell edges from centers, extrapolating the outer half pixel."""
+    values = np.moveaxis(centers, axis, 0)
+    edges = np.empty((values.shape[0] + 1, *values.shape[1:]), dtype=float)
+    edges[1:-1] = (values[1:] + values[:-1]) / 2
+    edges[0] = (3 * values[0] - values[1]) / 2
+    edges[-1] = (3 * values[-1] - values[-2]) / 2
+    return np.moveaxis(edges, 0, axis)
+
+
+def _geographic_mesh(lat, lon):
+    """Return cell corners plus a mask of cells with complete geolocation."""
+    lat, lon = np.asarray(lat, dtype=float), np.asarray(lon, dtype=float)
+    if lat.ndim != 2 or lat.shape != lon.shape or min(lat.shape) < 2:
+        raise ValueError(
+            "Geographic plotting requires matching 2-D lat/lon grids of at least 2 x 2."
+        )
+    valid = np.isfinite(lat) & np.isfinite(lon) & (np.abs(lat) <= 90)
+    if not valid.any():
+        raise ValueError("No valid EMIT geolocation to plot.")
+    # Use continuous longitude around the scene so a dateline crossing does
+    # not create a polygon that wraps across the world.
+    origin = lon[valid][0]
+    lon = (lon - origin + 180) % 360 - 180 + origin
+    x, y = (
+        _cell_edges(_cell_edges(np.where(valid, values, np.nan), 1), 0)
+        for values in (lon, lat)
+    )
+    corners = np.isfinite(x) & np.isfinite(y)
+    cells = (
+        valid
+        & corners[:-1, :-1]
+        & corners[1:, :-1]
+        & corners[:-1, 1:]
+        & corners[1:, 1:]
+    )
+    if not cells.any():
+        raise ValueError("No EMIT cells have enough valid geolocation to plot.")
+    # Matplotlib does not accept non-finite mesh coordinates. These
+    # placeholders are never used by a visible cell.
+    x = np.where(corners, x, x[corners][0])
+    y = np.where(corners, y, y[corners][0])
+    return x, y, cells
+
+
+def viz_emit_water_quality(
+    chla, tss, acdom, *, l2w=None, figsize=(14, 5), limits=None, georeferenced=False
+):
     """Plot three EMIT retrievals side by side on their shared native swath.
 
     Args:
@@ -47,10 +112,16 @@ def viz_emit_water_quality(chla, tss, acdom, *, l2w=None, figsize=(14, 5), limit
         acdom: CDOM absorption at 440 nm DataArray (m^-1) on the same grid.
         l2w: Optional ACOLITE L2W path. If its matching L2R file exists,
             use its rhos red, green and blue bands as a display background.
+            Prefer 664/552/470 nm when all are present; otherwise select the
+            nearest available bands within distinct visible RGB ranges.
         figsize: Figure width and height in inches.
         limits: Optional dict overriding the color limits, keyed by "chla",
             "tss" or "acdom", each a (vmin, vmax) pair. Defaults are
             (0, 30), (0, 30) and (0.21275, 0.8).
+        georeferenced: Plot on longitude and latitude axes using the native
+            swath coordinates instead of row and column positions. This is a
+            static figure, does not require a basemap, and does not regrid the
+            retrievals. Cells without complete geolocation are transparent.
 
     Returns:
         The Matplotlib Figure. This function does not change retrieval values.
@@ -81,8 +152,8 @@ def viz_emit_water_quality(chla, tss, acdom, *, l2w=None, figsize=(14, 5), limit
             )
         elif l2r.is_file():
             with xr.open_dataset(l2r) as source:
-                bands = ["rhos_664", "rhos_552", "rhos_470"]
-                if _same_grid(chla, source) and all(b in source for b in bands):
+                bands = _rgb_bands(source)
+                if bands is not None and _same_grid(chla, source):
                     values = source[bands].to_array().transpose(*grid_dims, "variable")
                     # Leave pixels without finite reflectance transparent;
                     # test before clipping, which would map +/-inf into range.
@@ -97,18 +168,53 @@ def viz_emit_water_quality(chla, tss, acdom, *, l2w=None, figsize=(14, 5), limit
                         stacklevel=2,
                     )
 
-    fig, axes = plt.subplots(1, 3, figsize=figsize, constrained_layout=True)
-    for ax, (layer, title, units, low, high) in zip(axes, layers, strict=True):
-        if rgb is not None:
-            ax.imshow(rgb)
-        m = ax.imshow(
-            layer.transpose(*grid_dims),
-            cmap="jet",
-            vmin=low,
-            vmax=high,
-            alpha=0.85 if rgb is not None else 1,
+    if georeferenced:
+        lat = chla["lat"].transpose(*grid_dims)
+        lon = chla["lon"].transpose(*grid_dims)
+        x, y, located = _geographic_mesh(lat, lon)
+
+    fig, axes = plt.subplots(
+        1,
+        3,
+        figsize=figsize,
+        constrained_layout=True,
+        sharex=georeferenced,
+        sharey=georeferenced,
+    )
+    for i, (ax, (layer, title, units, low, high)) in enumerate(
+        zip(axes, layers, strict=True)
+    ):
+        values = layer.transpose(*grid_dims)
+        render = dict(
+            cmap="jet", vmin=low, vmax=high, alpha=0.85 if rgb is not None else 1
         )
+        if georeferenced:
+            if rgb is not None:
+                colors = rgb.copy()
+                colors[~located, 3] = 0
+                background = ax.pcolormesh(
+                    x,
+                    y,
+                    np.zeros(located.shape),
+                    shading="flat",
+                    rasterized=True,
+                )
+                background.set_array(None)
+                background.set_facecolors(colors.reshape(-1, 4))
+            displayed = np.ma.masked_where(
+                ~located, np.ma.masked_invalid(values.values)
+            )
+            m = ax.pcolormesh(
+                x, y, displayed, shading="flat", rasterized=True, **render
+            )
+            ax.set_xlabel("Longitude (°)")
+            if i == 0:
+                ax.set_ylabel("Latitude (°)")
+        else:
+            if rgb is not None:
+                ax.imshow(rgb)
+            m = ax.imshow(values, **render)
+            ax.set_axis_off()
         ax.set_title(title)
-        ax.set_axis_off()
         fig.colorbar(m, ax=ax, label=units, shrink=0.75)
     return fig

@@ -77,3 +77,127 @@ def test_emit_viz_accepts_fully_transposed_retrievals(layers):
     chla, tss, acdom = layers
     fig = viz_emit_water_quality(chla, tss.transpose("x", "y"), acdom)
     plt.close(fig)
+
+
+def test_emit_geographic_plot_uses_native_swath_values():
+    import matplotlib.pyplot as plt
+    from matplotlib.collections import QuadMesh
+
+    y, x = np.mgrid[:3, :4]
+    lat = 28 + 0.05 * y + 0.02 * x
+    lon = -97 + 0.06 * x - 0.01 * y
+    arrays = xr.DataArray(
+        np.where((x == 2) & (y == 1), np.nan, x + y),
+        dims=("y", "x"),
+        coords={"lat": (("y", "x"), lat), "lon": (("y", "x"), lon)},
+    )
+    fig = viz_emit_water_quality(arrays, (arrays + 1).T, arrays + 2, georeferenced=True)
+    try:
+        mesh = fig.axes[0].collections[0]
+        assert isinstance(mesh, QuadMesh)
+        coords = mesh.get_coordinates()
+        mid = (
+            coords[:-1, :-1] + coords[1:, :-1] + coords[:-1, 1:] + coords[1:, 1:]
+        ) / 4
+        np.testing.assert_allclose(mid[..., 0], lon)
+        np.testing.assert_allclose(mid[..., 1], lat)
+        for ax, data in zip(
+            fig.axes[:3], [arrays, arrays + 1, arrays + 2], strict=True
+        ):
+            mapped = ax.collections[-1].get_array().reshape(data.shape)
+            np.testing.assert_array_equal(mapped.filled(np.nan), data.values)
+        assert fig.axes[0].get_xlabel() == "Longitude (°)"
+        assert fig.axes[0].get_ylabel() == "Latitude (°)"
+    finally:
+        plt.close(fig)
+
+
+def test_emit_geographic_plot_omits_cells_with_missing_geolocation():
+    import matplotlib.pyplot as plt
+
+    y, x = np.mgrid[:5, :6]
+    lon = 179 + 0.4 * x
+    lon[lon > 180] -= 360
+    lon[0, 0] = np.nan
+    a = xr.DataArray(
+        1.0 + x + y,
+        dims=("y", "x"),
+        coords={"lat": (("y", "x"), 28 + 0.1 * y), "lon": (("y", "x"), lon)},
+    )
+    fig = viz_emit_water_quality(a, a, a, georeferenced=True)
+    try:
+        rendered = fig.axes[0].collections[0].get_array().reshape(a.shape)
+        assert rendered.mask[0, 0]
+        assert not rendered.mask[-1, -1]
+        left, right = fig.axes[0].get_xlim()
+        assert right - left < 4  # no world-spanning mesh at the antimeridian
+    finally:
+        plt.close(fig)
+
+
+def test_emit_geographic_plot_places_rgb_on_same_grid(layers, tmp_path):
+    import matplotlib.pyplot as plt
+
+    base = layers[0] / 100
+    xr.Dataset({"rhos_664": base, "rhos_552": base, "rhos_470": base}).to_netcdf(
+        tmp_path / "scene_L2R.nc"
+    )
+    fig = viz_emit_water_quality(
+        *layers, l2w=tmp_path / "scene_L2W.nc", georeferenced=True
+    )
+    try:
+        fig.canvas.draw()
+        rgb, product = fig.axes[0].collections
+        np.testing.assert_array_equal(rgb.get_coordinates(), product.get_coordinates())
+        assert rgb.get_facecolors()[2, 3] == 0
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize("georeferenced", [False, True])
+def test_emit_viz_uses_available_texas_rgb_bands(layers, tmp_path, georeferenced):
+    import matplotlib.pyplot as plt
+
+    base = layers[0] / 100
+    xr.Dataset(
+        {
+            "rhos_664": base,
+            "rhos_559": 2 * base,
+            "rhos_492": 3 * base,
+            "rhos_865": 99 * base,
+        }
+    ).to_netcdf(tmp_path / "scene_L2R.nc")
+    fig = viz_emit_water_quality(
+        *layers, l2w=tmp_path / "scene_L2W.nc", georeferenced=georeferenced
+    )
+    try:
+        if georeferenced:
+            fig.canvas.draw()
+            rgb, estimate = fig.axes[0].collections
+            np.testing.assert_array_equal(
+                rgb.get_coordinates(), estimate.get_coordinates()
+            )
+            colors = rgb.get_facecolors().reshape(2, 2, 4)
+        else:
+            colors = fig.axes[0].images[0].get_array()
+        np.testing.assert_allclose(
+            colors[0, 0], [*(np.array([0.01, 0.02, 0.03]) / 0.15), 1]
+        )
+        assert colors[1, 0, 3] == 0
+    finally:
+        plt.close(fig)
+
+
+def test_emit_viz_does_not_use_nir_as_a_missing_blue_band(layers, tmp_path):
+    import matplotlib.pyplot as plt
+
+    base = layers[0] / 100
+    xr.Dataset({"rhos_664": base, "rhos_559": base, "rhos_865": base}).to_netcdf(
+        tmp_path / "scene_L2R.nc"
+    )
+    with pytest.warns(UserWarning, match="Skipping RGB"):
+        fig = viz_emit_water_quality(*layers, l2w=tmp_path / "scene_L2W.nc")
+    try:
+        assert len(fig.axes[0].images) == 1
+    finally:
+        plt.close(fig)
