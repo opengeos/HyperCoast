@@ -20,3 +20,18 @@ by Bingqing Liu and collaborators (CC BY 4.0). No training code or training data
 is required.
 
 ::: hypercoast.emit_water_quality
+
+
+### Plot the native swath on geographic axes
+
+The default quick-look figure uses row and column positions. To show the
+same retrievals on longitude and latitude axes, use `georeferenced=True`:
+
+```python
+hypercoast.viz_emit_water_quality(
+    products.chla, products.tss, products.acdom, l2w=l2w, georeferenced=True
+)
+```
+
+This uses the native two-dimensional geolocation to locate each pixel. It
+does not resample or change the retrievals, and does not require a basemap.
