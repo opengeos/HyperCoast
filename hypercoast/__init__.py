@@ -31,6 +31,7 @@ from .msi import download_msi, extract_msi_l2w, read_msi_l2w
 from .msi_download import download_msi_l2a
 from .msi_l2a import read_msi_l2a
 from .msi_water_quality import predict_msi_acdom, predict_msi_chla, predict_msi_tss
+from .pair_search import search_emit_s2_pairs
 from .pace_water_quality import (
     predict_pace_acdom,
     predict_pace_chla,

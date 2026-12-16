@@ -1,0 +1,34 @@
+# Search overlapping EMIT and Sentinel-2 scenes
+
+Search the public NASA CMR and Copernicus Data Space catalogs without
+downloading products or signing in. For a rectangular WGS84 area, the
+result includes exact granule and product identifiers, UTC acquisition
+start times, the time gap, shared footprint area and AOI coverage, and
+catalog cloud percentages when available.
+
+```python
+from hypercoast import search_emit_s2_pairs
+
+pairs = search_emit_s2_pairs(
+    bbox=(-96.6, 28.15, -95.7, 28.8),
+    temporal=("2024-10-06", "2024-10-06"),
+    level="L2A",
+    max_time_gap_hours=48,
+    min_overlap_fraction=0.1,
+)
+```
+
+`level="L2A"` matches EMIT L2A reflectance with Sentinel-2 L2A surface
+reflectance. Set `level="L1B"` for EMIT L1B radiance and Sentinel-2 L1C
+top-of-atmosphere reflectance. The latter are different physical
+quantities, not equivalent model inputs. EMIT uses collection version
+`002` by default. The `temporal` range constrains EMIT; Sentinel-2
+prospects may fall outside it within the requested tolerance.
+
+The coverage statistic is the geometric intersection of both scene
+footprints and the AOI divided by the AOI area. A good geometric match
+can still include clouds, glint, or missing data; inspect both RGB/QA
+products before choosing a fusion pair. Install the `cloud` extra for
+the geometric dependencies.
+
+::: hypercoast.search_emit_s2_pairs
