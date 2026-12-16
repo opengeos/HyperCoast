@@ -224,10 +224,40 @@ def test_emit_geographic_plot_keeps_cells_next_to_missing_geolocation():
         rendered = fig.axes[0].collections[0].get_array().reshape(full.shape)
         np.testing.assert_array_equal(rendered.mask, ~np.isfinite(holed_lon))
         # Located cells keep the corners of the complete grid.
+        located = np.isfinite(holed_lon)
+        used = np.zeros((6, 7), dtype=bool)
+        for di in (0, 1):
+            for dj in (0, 1):
+                used[di : di + 5, dj : dj + 6] |= located
         np.testing.assert_allclose(
-            fig.axes[0].collections[0].get_coordinates(),
-            reference.axes[0].collections[0].get_coordinates(),
+            fig.axes[0].collections[0].get_coordinates()[used],
+            reference.axes[0].collections[0].get_coordinates()[used],
         )
     finally:
         plt.close(fig)
         plt.close(reference)
+
+
+def test_emit_geographic_plot_frames_only_located_cells():
+    import matplotlib.pyplot as plt
+
+    y, x = np.mgrid[:100, :100]
+    lon = -97 + 0.01 * (x + y)
+    lat = 28 + 0.01 * (y - x)
+    inside = (x + y >= 95) & (x + y <= 105)
+    a = xr.DataArray(
+        np.ones(lon.shape),
+        dims=("y", "x"),
+        coords={
+            "lat": (("y", "x"), np.where(inside, lat, np.nan)),
+            "lon": (("y", "x"), np.where(inside, lon, np.nan)),
+        },
+    )
+    fig = viz_emit_water_quality(a, a, a, georeferenced=True)
+    try:
+        left, right = fig.axes[0].get_xlim()
+        assert right - left < 0.15  # a narrow diagonal strip, not the grid
+        rendered = fig.axes[0].collections[0].get_array().reshape(a.shape)
+        np.testing.assert_array_equal(rendered.mask, ~inside)
+    finally:
+        plt.close(fig)

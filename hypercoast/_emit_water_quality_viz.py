@@ -67,36 +67,39 @@ def _cell_edges(centers, axis):
 
 
 def _fill_centers(values):
-    """Fill missing centers linearly along rows, then columns.
+    """Extrapolate missing centers that border a located center.
 
-    Each missing value is interpolated between, or extrapolated from, the
-    two nearest finite values on its line. Lines with fewer than two finite
-    values are left for the other axis. Complete grids are returned as is.
+    Each missing center next to a finite one (in any of the 8 directions) is
+    set to the mean of the linear extrapolations ``2 * a - b`` from every
+    direction whose two nearest centers ``a`` and ``b`` are finite. This is
+    exact on an affine grid and reaches only one pixel beyond the located
+    swath, so distant or sparse geolocation never shapes a visible cell.
 
     Args:
         values: 2-D array of cell centers with NaN where geolocation is missing.
 
     Returns:
-        numpy.ndarray: A copy with as many missing centers filled as possible.
+        numpy.ndarray: A copy with the bordering missing centers filled.
     """
-    filled = np.array(values, dtype=float)
-    # Rows of the array, then of its transpose: each line is a writable view.
-    for lines in (filled, filled.T):
-        for line in lines:
-            known = np.isfinite(line)
-            if known.all() or known.sum() < 2:
-                continue
-            index = np.flatnonzero(known)
-            missing = np.flatnonzero(~known)
-            out = np.interp(missing, index, line[index])
-            # np.interp holds the end values; extend the outer slopes instead.
-            for side, (a, b) in (
-                (missing < index[0], index[:2]),
-                (missing > index[-1], index[-2:]),
-            ):
-                slope = (line[b] - line[a]) / (b - a)
-                out[side] = line[a] + slope * (missing[side] - a)
-            line[missing] = out
+    values = np.asarray(values, dtype=float)
+    rows, cols = values.shape
+    padded = np.pad(values, 2, constant_values=np.nan)
+
+    def shifted(di, dj):
+        return padded[2 + di : 2 + di + rows, 2 + dj : 2 + dj + cols]
+
+    total = np.zeros_like(values)
+    count = np.zeros(values.shape, dtype=int)
+    for di in (-1, 0, 1):
+        for dj in (-1, 0, 1):
+            if di or dj:
+                estimate = 2 * shifted(di, dj) - shifted(2 * di, 2 * dj)
+                usable = np.isfinite(estimate)
+                total[usable] += estimate[usable]
+                count += usable
+    filled = values.copy()
+    fill = ~np.isfinite(values) & (count > 0)
+    filled[fill] = total[fill] / count[fill]
     return filled
 
 
@@ -114,9 +117,9 @@ def _geographic_mesh(lat, lon):
     # not create a polygon that wraps across the world.
     origin = lon[valid][0]
     lon = (lon - origin + 180) % 360 - 180 + origin
-    # Fill missing centers before deriving edges, so a hole in the
-    # geolocation omits only its own cell rather than every cell that
-    # shares a corner with it.
+    # Fill missing centers that border the swath before deriving edges, so
+    # a hole in the geolocation omits only its own cell rather than every
+    # cell that shares a corner with it.
     x, y = (
         _cell_edges(_cell_edges(_fill_centers(np.where(valid, values, np.nan)), 1), 0)
         for values in (lon, lat)
@@ -211,6 +214,12 @@ def viz_emit_water_quality(
         lat = chla["lat"].transpose(*grid_dims)
         lon = chla["lon"].transpose(*grid_dims)
         x, y, located = _geographic_mesh(lat, lon)
+        used = np.zeros(x.shape, dtype=bool)
+        for di in (0, 1):
+            for dj in (0, 1):
+                used[di : di + located.shape[0], dj : dj + located.shape[1]] |= located
+        x_limits = (x[used].min(), x[used].max())
+        y_limits = (y[used].min(), y[used].max())
 
     fig, axes = plt.subplots(
         1,
@@ -246,6 +255,9 @@ def viz_emit_water_quality(
             m = ax.pcolormesh(
                 x, y, displayed, shading="flat", rasterized=True, **render
             )
+            # Padding corners outside the swath must not widen the frame.
+            ax.set_xlim(*x_limits)
+            ax.set_ylim(*y_limits)
             ax.set_xlabel("Longitude (°)")
             if i == 0:
                 ax.set_ylabel("Latitude (°)")
