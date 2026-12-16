@@ -71,11 +71,11 @@ def _fill_centers(values):
 
     Each missing center next to a finite one (in any of the 8 directions) is
     set to the mean of the linear extrapolations ``2 * a - b`` from every
-    direction whose two nearest centers ``a`` and ``b`` are finite. A second
-    pass, over the filled centers, covers corners where a hole and the swath
-    edge meet. This is exact on an affine grid and reaches at most two pixels
-    beyond the located swath, so distant geolocation never shapes a visible
-    cell.
+    direction whose two nearest centers ``a`` and ``b`` are finite. Passes
+    repeat over the filled centers until every center bordering a located one
+    is filled (a notch or a hole next to the swath edge can need several), or
+    nothing more can be filled. Each pass is local and exact on an affine
+    grid, and only centers bordering located ones shape a visible cell.
 
     Args:
         values: 2-D array of cell centers with NaN where geolocation is missing.
@@ -85,7 +85,12 @@ def _fill_centers(values):
     """
     filled = np.array(values, dtype=float)
     rows, cols = filled.shape
-    for _ in range(2):
+    located = np.pad(np.isfinite(filled), 1)
+    needed = np.zeros(filled.shape, dtype=bool)
+    for di in range(3):
+        for dj in range(3):
+            needed |= located[di : di + rows, dj : dj + cols]
+    while (needed & ~np.isfinite(filled)).any():
         padded = np.pad(filled, 2, constant_values=np.nan)
 
         def shifted(di, dj):
@@ -101,6 +106,8 @@ def _fill_centers(values):
                     total[usable] += estimate[usable]
                     count += usable
         fill = ~np.isfinite(filled) & (count > 0)
+        if not fill.any():
+            break
         filled[fill] = total[fill] / count[fill]
     return filled
 

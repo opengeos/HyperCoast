@@ -261,3 +261,25 @@ def test_emit_geographic_plot_frames_only_located_cells():
         np.testing.assert_array_equal(rendered.mask, ~inside)
     finally:
         plt.close(fig)
+
+
+def test_emit_geographic_plot_keeps_cells_around_a_deep_notch():
+    import matplotlib.pyplot as plt
+
+    y, x = np.mgrid[:8, :8]
+    lon = -97 + 0.06 * x - 0.01 * y
+    lon[4:7, 5:8] = np.nan  # a 3 x 3 notch on the right edge
+    a = xr.DataArray(
+        np.ones(lon.shape),
+        dims=("y", "x"),
+        coords={
+            "lat": (("y", "x"), 28 + 0.05 * y + 0.02 * x),
+            "lon": (("y", "x"), lon),
+        },
+    )
+    fig = viz_emit_water_quality(a, a, a, georeferenced=True)
+    try:
+        rendered = fig.axes[0].collections[0].get_array().reshape(a.shape)
+        np.testing.assert_array_equal(rendered.mask, ~np.isfinite(lon))
+    finally:
+        plt.close(fig)
