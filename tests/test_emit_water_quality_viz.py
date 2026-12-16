@@ -201,3 +201,33 @@ def test_emit_viz_does_not_use_nir_as_a_missing_blue_band(layers, tmp_path):
         assert len(fig.axes[0].images) == 1
     finally:
         plt.close(fig)
+
+
+def test_emit_geographic_plot_keeps_cells_next_to_missing_geolocation():
+    import matplotlib.pyplot as plt
+
+    y, x = np.mgrid[:5, :6]
+    lat = 28 + 0.05 * y + 0.02 * x
+    lon = -97 + 0.06 * x - 0.01 * y
+    full = xr.DataArray(
+        1.0 + x + y,
+        dims=("y", "x"),
+        coords={"lat": (("y", "x"), lat), "lon": (("y", "x"), lon)},
+    )
+    holed_lon = lon.copy()
+    holed_lon[2, 3] = np.nan  # interior hole
+    holed_lon[x + y > 7] = np.nan  # a diagonal swath edge
+    holed = full.assign_coords(lon=(("y", "x"), holed_lon))
+    reference = viz_emit_water_quality(full, full, full, georeferenced=True)
+    fig = viz_emit_water_quality(holed, holed, holed, georeferenced=True)
+    try:
+        rendered = fig.axes[0].collections[0].get_array().reshape(full.shape)
+        np.testing.assert_array_equal(rendered.mask, ~np.isfinite(holed_lon))
+        # Located cells keep the corners of the complete grid.
+        np.testing.assert_allclose(
+            fig.axes[0].collections[0].get_coordinates(),
+            reference.axes[0].collections[0].get_coordinates(),
+        )
+    finally:
+        plt.close(fig)
+        plt.close(reference)

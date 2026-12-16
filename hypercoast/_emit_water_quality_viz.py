@@ -66,6 +66,40 @@ def _cell_edges(centers, axis):
     return np.moveaxis(edges, 0, axis)
 
 
+def _fill_centers(values):
+    """Fill missing centers linearly along rows, then columns.
+
+    Each missing value is interpolated between, or extrapolated from, the
+    two nearest finite values on its line. Lines with fewer than two finite
+    values are left for the other axis. Complete grids are returned as is.
+
+    Args:
+        values: 2-D array of cell centers with NaN where geolocation is missing.
+
+    Returns:
+        numpy.ndarray: A copy with as many missing centers filled as possible.
+    """
+    filled = np.array(values, dtype=float)
+    # Rows of the array, then of its transpose: each line is a writable view.
+    for lines in (filled, filled.T):
+        for line in lines:
+            known = np.isfinite(line)
+            if known.all() or known.sum() < 2:
+                continue
+            index = np.flatnonzero(known)
+            missing = np.flatnonzero(~known)
+            out = np.interp(missing, index, line[index])
+            # np.interp holds the end values; extend the outer slopes instead.
+            for side, (a, b) in (
+                (missing < index[0], index[:2]),
+                (missing > index[-1], index[-2:]),
+            ):
+                slope = (line[b] - line[a]) / (b - a)
+                out[side] = line[a] + slope * (missing[side] - a)
+            line[missing] = out
+    return filled
+
+
 def _geographic_mesh(lat, lon):
     """Return cell corners plus a mask of cells with complete geolocation."""
     lat, lon = np.asarray(lat, dtype=float), np.asarray(lon, dtype=float)
@@ -80,8 +114,11 @@ def _geographic_mesh(lat, lon):
     # not create a polygon that wraps across the world.
     origin = lon[valid][0]
     lon = (lon - origin + 180) % 360 - 180 + origin
+    # Fill missing centers before deriving edges, so a hole in the
+    # geolocation omits only its own cell rather than every cell that
+    # shares a corner with it.
     x, y = (
-        _cell_edges(_cell_edges(np.where(valid, values, np.nan), 1), 0)
+        _cell_edges(_cell_edges(_fill_centers(np.where(valid, values, np.nan)), 1), 0)
         for values in (lon, lat)
     )
     corners = np.isfinite(x) & np.isfinite(y)
@@ -121,7 +158,9 @@ def viz_emit_water_quality(
         georeferenced: Plot on longitude and latitude axes using the native
             swath coordinates instead of row and column positions. This is a
             static figure, does not require a basemap, and does not regrid the
-            retrievals. Cells without complete geolocation are transparent.
+            retrievals. Cells without geolocation are transparent. A scene
+            that crosses the antimeridian keeps continuous longitudes, which
+            can run past +/-180.
 
     Returns:
         The Matplotlib Figure. This function does not change retrieval values.
