@@ -78,6 +78,7 @@ nav = [
     { "aviris module" = "aviris.md" },
     { "appeears module" = "appeears.md" },
     { "benthic training module" = "benthic_training.md" },
+    { "aligned raster fusion" = "raster_fusion.md" },
     { "catalog module" = "catalog.md" },
     { "chla module" = "chla.md" },
     { "cesl module" = "cesl.md" },
