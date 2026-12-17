@@ -135,6 +135,9 @@ def fuse_aligned_rasters(
         halo: Additional context on each side in low-resolution pixels.
             Padded edges and halo are discarded on write; no blending is used.
         overwrite: Replace an existing output only after successful fusion.
+            Existing GDAL sidecars (``.msk``, ``.aux.xml``, ``.ovr``) next to
+            the output are never replaced, since they would describe the old
+            raster; remove them first.
 
     Returns:
         Path to the completed raster on the guidance grid, with the low input's
@@ -142,6 +145,14 @@ def fuse_aligned_rasters(
         low or guidance band is written as NaN in all output bands; predictor
         NaN or infinite values are written as NaN. Fully invalid cores are
         skipped. Callback arrays have the same padded shape for every tile.
+
+    Raises:
+        ValueError: If an argument or the input grids are invalid, the output
+            path names an input, or the predictor returns a bad array.
+        TypeError: If ``predictor`` is not callable.
+        ImportError: If rasterio is not installed.
+        FileExistsError: If the output exists and ``overwrite`` is False, or
+            GDAL sidecars for the output already exist.
     """
     for name, value, minimum in (("tile_size", tile_size, 1), ("halo", halo, 0)):
         if isinstance(value, bool) or not isinstance(value, (int, np.integer)):
