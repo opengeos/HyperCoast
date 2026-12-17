@@ -79,8 +79,6 @@ wasm = [
 cloud = [
     "dask",
     "earthaccess",
-    "pyproj",
-    "shapely",
     "s3fs",
 ]
 

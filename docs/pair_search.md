@@ -35,7 +35,7 @@ values, not measurements within the AOI.
 The coverage statistic is the geometric intersection of both scene
 footprints and the AOI divided by the AOI area. A good geometric match
 can still include clouds, glint, or missing data; inspect both RGB/QA
-products before choosing a fusion pair. Install the `cloud` extra for
-the geometric dependencies.
+products before choosing a fusion pair. Footprint geometry uses terrio,
+which HyperCoast already installs, so no extra is needed.
 
-::: hypercoast.search_emit_s2_pairs
+::: hypercoast.pair_search

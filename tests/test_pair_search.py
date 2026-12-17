@@ -1,22 +1,45 @@
-from shapely.geometry import box, mapping
+"""Tests for EMIT and Sentinel-2 pair search with mocked catalog responses."""
+
+import pytest
 
 from hypercoast import pair_search
 
 
+def box_geojson(left, bottom, right, top):
+    """Return a GeoJSON polygon mapping for a lon/lat rectangle.
+
+    Args:
+        left: West longitude.
+        bottom: South latitude.
+        right: East longitude.
+        top: North latitude.
+
+    Returns:
+        A GeoJSON Polygon mapping.
+    """
+    ring = [[left, bottom], [right, bottom], [right, top], [left, top]]
+    return {"type": "Polygon", "coordinates": [ring + [ring[0]]]}
+
+
 def emit():
+    """Return a mocked CMR EMIT granule entry."""
     return {
-        "id": "G123-LPCLOUD", "title": "E-title",
+        "id": "G123-LPCLOUD",
+        "title": "E-title",
         "producer_granule_id": "E-product",
-        "time_start": "2024-01-01T23:00:00Z", "cloud_cover": "19.4",
+        "time_start": "2024-01-01T23:00:00Z",
+        "cloud_cover": "19.4",
         "polygons": [["0 0 0 0.75 1 0.75 1 0 0 0"]],
     }
 
 
 def s2(id_, left, right, hour, cloud=None):
+    """Return a mocked Copernicus Sentinel-2 product record."""
     return {
-        "Id": id_, "Name": f"{id_}.SAFE",
+        "Id": id_,
+        "Name": f"{id_}.SAFE",
         "ContentDate": {"Start": hour},
-        "GeoFootprint": mapping(box(left, 0, right, 1)),
+        "GeoFootprint": box_geojson(left, 0, right, 1),
         "Attributes": [{"Name": "cloudCover", "Value": cloud}],
     }
 
@@ -28,17 +51,21 @@ def test_matching_real_shared_footprint_time_halo_and_product_level(monkeypatch)
         requests.append((url, params, headers))
         if url == pair_search._CMR:
             return {"feed": {"entry": [emit()]}}, {}
-        return {"value": [
-            s2("disjoint", 0.8, 1, "2024-01-01T23:06:00Z", 0),
-            s2("second", 0, 1, "2024-01-02T01:00:00Z"),
-            s2("first", 0.5, 1, "2024-01-02T00:00:00Z", "28"),
-            s2("too-far", 0, 1, "2024-01-02T05:00:00Z", 0),
-        ]}, {}
+        return {
+            "value": [
+                s2("disjoint", 0.8, 1, "2024-01-01T23:06:00Z", 0),
+                s2("second", 0, 1, "2024-01-02T01:00:00Z"),
+                s2("first", 0.5, 1, "2024-01-02T00:00:00Z", "28"),
+                s2("too-far", 0, 1, "2024-01-02T05:00:00Z", 0),
+            ]
+        }, {}
 
     monkeypatch.setattr(pair_search, "_get_json", query)
     out = pair_search.search_emit_s2_pairs(
-        (0, 0, 1, 1), ("2024-01-01", "2024-01-01"),
-        level="L1B", max_time_gap_hours=3,
+        (0, 0, 1, 1),
+        ("2024-01-01", "2024-01-01"),
+        level="L1B",
+        max_time_gap_hours=3,
     )
     assert [x["s2_id"] for x in out] == ["first", "second"]
     assert out[0]["emit_product"] == "E-product"
@@ -56,8 +83,11 @@ def test_matching_real_shared_footprint_time_halo_and_product_level(monkeypatch)
     assert "S2MSI1C" in requests[1][1]["$filter"]
     assert "2024-01-02T02:00:00Z" in requests[1][1]["$filter"]
     filtered = pair_search.search_emit_s2_pairs(
-        (0, 0, 1, 1), ("2024-01-01", "2024-01-01"),
-        max_time_gap_hours=3, min_overlap_fraction=0.4, limit=1,
+        (0, 0, 1, 1),
+        ("2024-01-01", "2024-01-01"),
+        max_time_gap_hours=3,
+        min_overlap_fraction=0.4,
+        limit=1,
     )
     assert [x["s2_id"] for x in filtered] == ["second"]
     assert filtered[0]["emit_level"] == filtered[0]["s2_level"] == "L2A"
@@ -82,10 +112,11 @@ def test_pagination_before_rank_and_rejects_duplicate_matches(monkeypatch):
 
     monkeypatch.setattr(pair_search, "_get_json", query)
     out = pair_search.search_emit_s2_pairs(
-        (0, 0, 1, 1), ("2024-01-01", "2024-01-01"), limit=1,
+        (0, 0, 1, 1),
+        ("2024-01-01", "2024-01-01"),
+        limit=1,
     )
     assert [x["s2_id"] for x in out] == ["best"]
-
 
 
 def test_cloud_limit_checks_both_sensors_before_ranking(monkeypatch):
@@ -114,3 +145,82 @@ def test_cloud_limit_checks_both_sensors_before_ranking(monkeypatch):
     pairs = pair_search.search_emit_s2_pairs(*args, max_cloud_cover=30)
     assert len(pairs) == 4
     assert pair_search.search_emit_s2_pairs(*args, max_cloud_cover=0) == []
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"bbox": (1, 0, 0, 1)},
+        {"bbox": (0, 0, 1)},
+        {"temporal": ("2024-01-02", "2024-01-01")},
+        {"temporal": (1, 2)},
+        {"level": "L3"},
+        {"limit": 0},
+        {"max_time_gap_hours": "48"},
+        {"max_time_gap_hours": -1},
+        {"min_overlap_fraction": None},
+        {"min_overlap_fraction": 2},
+        {"max_cloud_cover": True},
+        {"max_cloud_cover": 101},
+    ],
+)
+def test_invalid_arguments_raise_value_error(kwargs):
+    args = {"bbox": (0, 0, 1, 1), "temporal": ("2024-01-01", "2024-01-01")}
+    args.update(kwargs)
+    with pytest.raises(ValueError):
+        pair_search.search_emit_s2_pairs(**args)
+
+
+def test_emit_footprint_unwraps_antimeridian_and_keeps_holes():
+    item = {
+        "polygons": [
+            [
+                "0 179 0 -179 2 -179 2 179 0 179",
+                "0.5 179.5 0.5 -179.5 1.5 -179.5 1.5 179.5 0.5 179.5",
+            ]
+        ]
+    }
+    geom = pair_search._emit_footprint(item, 179.5)
+    shell, hole = geom["coordinates"][0]
+    assert sorted({x for x, _ in shell}) == [179, 181]
+    assert sorted({x for x, _ in hole}) == [179.5, 180.5]
+    assert pair_search._emit_footprint({"polygons": []}, 0) is None
+
+
+def test_hole_reduces_overlap(monkeypatch):
+    # CMR rings are "lat lon" pairs: a unit square with its western half
+    # (lon 0 to 0.5) cut out as a hole.
+    holed = dict(
+        emit(),
+        polygons=[["0 0 1 0 1 1 0 1 0 0", "0 0 0 0.5 1 0.5 1 0 0 0"]],
+    )
+
+    def query(url, params, timeout, headers=None):
+        if url == pair_search._CMR:
+            return {"feed": {"entry": [holed]}}, {}
+        return {"value": [s2("all", 0, 1, "2024-01-01T23:00:00Z")]}, {}
+
+    monkeypatch.setattr(pair_search, "_get_json", query)
+    out = pair_search.search_emit_s2_pairs((0, 0, 1, 1), ("2024-01-01", "2024-01-01"))
+    assert 0.49 < out[0]["overlap_fraction"] < 0.51
+
+
+def test_repeated_cmr_token_and_error_payload_raise(monkeypatch):
+    def repeating(url, params, timeout, headers=None):
+        return {"feed": {"entry": [emit()] * 1000}}, {"CMR-Search-After": "same"}
+
+    monkeypatch.setattr(pair_search, "_get_json", repeating)
+    with pytest.raises(RuntimeError, match="fresh pagination token"):
+        pair_search.search_emit_s2_pairs((0, 0, 1, 1), ("2024-01-01", "2024-01-01"))
+
+    def error(url, params, timeout, headers=None):
+        return {"errors": ["bad query"]}, {}
+
+    monkeypatch.setattr(pair_search, "_get_json", error)
+    with pytest.raises(RuntimeError, match="bad query"):
+        pair_search.search_emit_s2_pairs((0, 0, 1, 1), ("2024-01-01", "2024-01-01"))
+
+
+def test_get_json_rejects_plain_http():
+    with pytest.raises(RuntimeError, match="non-HTTPS"):
+        pair_search._get_json("http://example.com", None, 1)
