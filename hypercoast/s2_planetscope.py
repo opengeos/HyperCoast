@@ -445,3 +445,110 @@ def assess_s2_planetscope_quality(
         "masked_scl_pixels": n_bad,
         "glint_reviewed_clear": glint_free,
     }
+
+
+def read_s2_planetscope_reflectance(paths, bbox):
+    """Read only the study area and return georeferenced reflectance for both sensors.
+
+    Args:
+        paths: Mapping with s2_safe, reflectance, and udm2 from the pair downloader.
+        bbox: WGS84 west, south, east, north bounds.
+
+    Returns:
+        Sentinel-2 MSI and PlanetScope DataArrays ordered band, y, x. MSI
+        uses a 20 m nearest-neighbor grid; PlanetScope uses its delivered grid
+        and masks unobserved pixels without hiding cloud-covered observations.
+    """
+    import rioxarray  # noqa: F401
+    from affine import Affine
+
+    from .msi_l2a import read_msi_l2a
+    from .planetscope_reader import read_planetscope_sr
+
+    bands = (
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07",
+        "B08",
+        "B8A",
+        "B09",
+        "B11",
+        "B12",
+    )
+    msi = read_msi_l2a(
+        paths["s2_safe"],
+        bands=bands,
+        target_resolution=20,
+        bounds=bbox,
+        backend="legacy",
+    )
+    planet = read_planetscope_sr(
+        paths["reflectance"],
+        paths["udm2"],
+        mask="observed",
+        bounds=bbox,
+        backend="legacy",
+    )
+
+    def georeference(array, dataset):
+        return (
+            array.rio.write_crs(dataset.attrs["crs"])
+            .rio.write_transform(Affine(*dataset.attrs["transform"]))
+            .rio.write_nodata(float("nan"))
+        )
+
+    return georeference(msi[list(bands)].to_array(dim="band"), msi), georeference(
+        planet.reflectance, planet
+    )
+
+
+def plot_s2_planetscope_rgb(msi, planet, bbox, *, vmin=0.0, vmax=0.2):
+    """Plot calibrated RGB of both sensors on one geographic view for QA.
+
+    Args:
+        msi: Sentinel-2 MSI reflectance DataArray with named bands.
+        planet: PlanetScope reflectance DataArray with named bands.
+        bbox: WGS84 west, south, east, north bounds.
+        vmin: Lower shared linear reflectance display limit.
+        vmax: Upper shared linear reflectance display limit.
+
+    Returns:
+        Matplotlib Figure. Regridding here is only for display, not fusion.
+    """
+    from math import isfinite
+
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from rasterio.transform import from_bounds
+    from rasterio.warp import transform_bounds
+
+    if not (isfinite(vmin) and isfinite(vmax) and vmin < vmax):
+        raise ValueError("Set finite display limits with vmin less than vmax.")
+    left, bottom, right, top = transform_bounds("EPSG:4326", "EPSG:3857", *bbox)
+    dx, dy = right - left, top - bottom
+    if not dx > 0 or not dy > 0:
+        raise ValueError("Supply a nonempty WGS84 bounding box.")
+    scale = 900 / max(dx, dy)
+    shape = (max(1, round(dy * scale)), max(1, round(dx * scale)))
+    grid = from_bounds(left, bottom, right, top, shape[1], shape[0])
+    fig, axes = plt.subplots(1, 2, figsize=(11, 5), layout="constrained")
+    for ax, array, bands, name in zip(
+        axes,
+        (msi, planet),
+        (("B04", "B03", "B02"), ("red", "green", "blue")),
+        ("Sentinel-2 MSI", "PlanetScope"),
+    ):
+        rgb = array.sel(band=list(bands)).rio.reproject(
+            "EPSG:3857", transform=grid, shape=shape
+        )
+        values = np.moveaxis(rgb.values, 0, -1)
+        stretched = np.clip((values - vmin) / (vmax - vmin), 0, 1)
+        rgba = np.dstack((np.nan_to_num(stretched), np.isfinite(values).all(axis=-1)))
+        ax.imshow(rgba, extent=(left, right, bottom, top))
+        ax.set_title(name)
+        ax.set_axis_off()
+    return fig
