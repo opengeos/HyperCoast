@@ -770,6 +770,67 @@ class Map(_LeafmapMapBase):
         if zoom_to_layer:
             self.fit_bounds(bounds)
 
+    def add_msi_l2a(
+        self,
+        source,
+        bounds=None,
+        *,
+        vmin=0,
+        vmax=0.2,
+        layer_name="Sentinel-2 MSI",
+        zoom_to_layer=True,
+    ):
+        """Add Sentinel-2 MSI Level-2A RGB as a georeferenced map layer.
+
+        Args:
+            source: Extracted Level-2A SAFE, RGB reflectance GeoTIFF, or
+                georeferenced three-band RGB DataArray from plot_emit_s2_rgb.
+            bounds: West, south, east, north view bounds in EPSG:4326.
+                Required for a SAFE or GeoTIFF; optional for a DataArray.
+            vmin, vmax: Linear reflectance display limits.
+            layer_name: Name shown in the map layers control.
+            zoom_to_layer: Whether to fit the map to the displayed area.
+
+        This RGB layer supports panning and zooming, not spectral clicks.
+        """
+        from math import isfinite
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        import rioxarray  # noqa: F401
+        from PIL import Image
+        from rasterio.warp import transform_bounds
+
+        from .pair_rgb import _display_rgba, _read_s2_rgb
+
+        if not (isfinite(vmin) and isfinite(vmax) and vmin < vmax):
+            raise ValueError("Set finite display limits with vmin less than vmax.")
+        if isinstance(source, xr.DataArray):
+            if source.ndim != 3 or source.shape[0] != 3 or source.rio.crs is None:
+                raise ValueError(
+                    "Expected a georeferenced DataArray in RGB, y, x order."
+                )
+            rgb = source
+            if rgb.rio.crs.to_epsg() != 3857:
+                rgb = rgb.rio.reproject("EPSG:3857")
+        else:
+            if bounds is None:
+                raise ValueError("Supply WGS84 bounds for a SAFE or RGB GeoTIFF.")
+            rgb = _read_s2_rgb(source, bounds)
+        west, south, east, north = transform_bounds(
+            rgb.rio.crs, "EPSG:4326", *rgb.rio.bounds()
+        )
+        with TemporaryDirectory(prefix="hypercoast-msi-rgb-") as directory:
+            png = Path(directory) / "rgb.png"
+            Image.fromarray(
+                (_display_rgba(rgb, vmin, vmax) * 255).astype("uint8")
+            ).save(png)
+            self.image_overlay(str(png), ((south, west), (north, east)), layer_name)
+        if zoom_to_layer:
+            if bounds is not None:
+                west, south, east, north = bounds
+            self.fit_bounds(((south, west), (north, east)))
+
     def add_msi_l2w(
         self,
         source,
