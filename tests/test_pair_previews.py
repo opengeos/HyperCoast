@@ -168,10 +168,12 @@ def test_stac_pagination_anonymous_auth_and_debug_logging(monkeypatch, caplog):
     monkeypatch.setattr(requests, "get", request)
     with caplog.at_level(logging.DEBUG, logger=pair_previews.__name__):
         fig = pair_previews.plot_emit_s2_pair_previews(
-            [row(s2_product="Page2.SAFE")], (0, 0, 1, 1)
+            [row(s2_product="Page2.SAFE"), row(s2_product="Missing.SAFE")], (0, 0, 1, 1)
         )
-    # EMIT failed -> placeholder + debug log; S2 found on page 2 -> image shown
-    assert [len(ax.images) for ax in fig.axes] == [0, 1]
+    # EMIT failed -> placeholder + debug log; Page2.SAFE found on page 2;
+    # Missing.SAFE stops before the untrusted external next link -> placeholder.
+    assert [len(ax.images) for ax in fig.axes] == [0, 1, 0, 0]
+    assert len(fig.axes[-1].texts) == 1
     assert any("network down" in rec.message for rec in caplog.records)
     assert all(callable(auth) for auth in seen_auth)
     sentinel = object()

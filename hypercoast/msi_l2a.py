@@ -130,8 +130,6 @@ def _pick_msi_l2a(dataset, bands, lat, lon, *, grid_transform=None):
         Tuple of ``((pixel_lat, pixel_lon), values)`` or ``None`` if the click
         falls outside the valid domain or RGB pixels are non-finite.
     """
-    from rasterio._err import CPLE_BaseError
-    from rasterio.errors import RasterioError
     from rasterio.transform import rowcol
     from rasterio.warp import transform
 
@@ -142,7 +140,8 @@ def _pick_msi_l2a(dataset, bands, lat, lon, *, grid_transform=None):
     crs = dataset.attrs["crs"]
     try:
         xs, ys = transform("EPSG:4326", crs, [lon], [lat])
-    except (RasterioError, CPLE_BaseError, ValueError):
+    except Exception:
+        # GDAL projection-domain errors (CPLE_AppDefinedError) do not subclass RasterioError.
         return None
     if not np.isfinite([xs[0], ys[0]]).all():
         return None
@@ -158,7 +157,7 @@ def _pick_msi_l2a(dataset, bands, lat, lon, *, grid_transform=None):
     values = np.array([pixel[band].item() for band in bands])
     try:
         lons, lats = transform(crs, "EPSG:4326", [pixel.x.item()], [pixel.y.item()])
-    except (RasterioError, CPLE_BaseError, ValueError):
+    except Exception:
         return None
     if not np.isfinite([lats[0], lons[0]]).all():
         return None
