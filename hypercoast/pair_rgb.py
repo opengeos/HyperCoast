@@ -109,7 +109,7 @@ def plot_emit_s2_rgb(
     left, bottom, right, top = s2_rgb.rio.bounds()
     fig, axes = plt.subplots(1, 2, figsize=(11, 5), layout="constrained")
     for ax, rgb, title in zip(
-        axes, (emit_rgb, s2_rgb), ("EMIT Level-2A", "Sentinel-2 Level-2A")
+        axes, (emit_rgb, s2_rgb), ("EMIT Level-2A", "Sentinel-2 MSI Level-2A")
     ):
         ax.imshow(_display_rgba(rgb, vmin, vmax), extent=(left, right, bottom, top))
         ax.set_title(title)

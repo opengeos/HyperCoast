@@ -124,7 +124,7 @@ def plot_emit_s2_pair_previews(pairs, bbox, *, timeout=30):
     for i, (pair, (left, right)) in enumerate(zip(pairs, axes)):
         for ax, sensor, item_id, timestamp in (
             (left, "EMIT", pair["emit_id"], pair["emit_datetime"]),
-            (right, "Sentinel-2", pair["s2_product"], pair["s2_datetime"]),
+            (right, "Sentinel-2 MSI", pair["s2_product"], pair["s2_datetime"]),
         ):
             rgb = preview(sensor, item_id, timestamp)
             if rgb is None:
