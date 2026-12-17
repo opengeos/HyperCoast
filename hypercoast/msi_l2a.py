@@ -32,6 +32,48 @@ _MSI_L2A_RESOLUTION = {
 }
 
 
+# Nominal MSI band centers (nm), for plotting discrete bands from either platform.
+_MSI_L2A_WAVELENGTHS = {
+    "B01": 443,
+    "B02": 490,
+    "B03": 560,
+    "B04": 665,
+    "B05": 705,
+    "B06": 740,
+    "B07": 783,
+    "B08": 842,
+    "B8A": 865,
+    "B09": 945,
+    "B11": 1610,
+    "B12": 2190,
+}
+
+
+def _pick_msi_l2a(dataset, bands, lat, lon):
+    """Return calibrated samples from the containing pixel, not the display RGB."""
+    from affine import Affine
+    from rasterio.transform import rowcol
+    from rasterio.warp import transform
+
+    if not np.isfinite([lat, lon]).all() or not (
+        -90 <= lat <= 90 and -180 <= lon <= 180
+    ):
+        return None
+    crs = dataset.attrs["crs"]
+    xs, ys = transform("EPSG:4326", crs, [lon], [lat])
+    if not np.isfinite([xs[0], ys[0]]).all():
+        return None
+    row, col = rowcol(Affine(*dataset.attrs["transform"]), xs[0], ys[0])
+    if not (0 <= row < dataset.sizes["y"] and 0 <= col < dataset.sizes["x"]):
+        return None
+    pixel = dataset.isel(y=row, x=col)
+    if not all(np.isfinite(pixel[band].item()) for band in ("B04", "B03", "B02")):
+        return None
+    values = np.array([pixel[band].item() for band in bands])
+    lons, lats = transform(crs, "EPSG:4326", [pixel.x.item()], [pixel.y.item()])
+    return (lats[0], lons[0]), values
+
+
 def _msi_l2a_calibration(metadata, bands):
     """Read original SAFE radiometric metadata without assuming a modern offset."""
     from math import isfinite

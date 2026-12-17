@@ -102,8 +102,8 @@ class SpectralWidget(widgets.HBox):
 
         def settings_btn_click(_):
             layer = self._host_map.cog_layer_dict.get(layers_widget.value)
-            if layer is None or layer.get("hyper") == "EMIT_L2W":
-                return  # The preview band and colors are chosen in add_emit_l2w().
+            if layer is None or layer.get("hyper") in {"EMIT_L2W", "MSI_L2A"}:
+                return  # Image overlays do not use the raster layer editor.
             self._host_map._add_layer_editor(
                 position="topright",
                 layer_dict=self._host_map.cog_layer_dict[layers_widget.value],
@@ -187,6 +187,8 @@ class SpectralWidget(widgets.HBox):
         def handle_interaction(**kwargs):
 
             latlon = kwargs.get("coordinates")
+            if latlon is None or layers_widget.value is None:
+                return
             lat = latlon[0]
             lon = latlon[1]
             if kwargs.get("type") == "click" and self._host_map._layer_editor is None:
@@ -228,6 +230,27 @@ class SpectralWidget(widgets.HBox):
                     )
                     latlon = (lat, lon)
 
+                elif layer["hyper"] == "MSI_L2A":
+                    from .msi_l2a import _pick_msi_l2a
+
+                    hit = _pick_msi_l2a(layer["xds"], layer["bands"], lat, lon)
+                    waves = layer["wavelengths"]
+                    stored = self._host_map._spectral_data.get("wavelength")
+                    if hit is None or (
+                        stored is not None and not np.array_equal(stored, waves)
+                    ):
+                        with self._output_widget:
+                            self._output_widget.clear_output()
+                            self._show_plot = False
+                            print(
+                                "No valid reflectance here. Choose a pixel in the MSI RGB layer."
+                                if hit is None
+                                else "Wavelengths differ. Click reset to start over."
+                            )
+                        return
+                    latlon, msi_values = hit
+                    lat, lon = latlon
+
                 if not hasattr(self._host_map, "_plot_markers"):
                     self._host_map._plot_markers = []
                 markers = self._host_map._plot_markers
@@ -252,6 +275,13 @@ class SpectralWidget(widgets.HBox):
                         values, dims=["wavelength"], coords={"wavelength": waves}
                     )
                     ylabel = "Rrs (sr⁻¹)"
+                    self._host_map._spectral_data.setdefault("wavelength", waves)
+
+                elif layer["hyper"] == "MSI_L2A":
+                    da = xr.DataArray(
+                        msi_values, dims=["wavelength"], coords={"wavelength": waves}
+                    )
+                    ylabel = "Surface reflectance"
                     self._host_map._spectral_data.setdefault("wavelength", waves)
 
                 elif self._host_map.cog_layer_dict[layer_name]["hyper"] == "EMIT":
@@ -321,7 +351,7 @@ class SpectralWidget(widgets.HBox):
                 self._host_map._spectral_data[f"({lat:.4f} {lon:.4f})"] = da.values
 
                 if self._host_map.cog_layer_dict[layer_name]["hyper"] != "XARRAY":
-                    if layer["hyper"] != "EMIT_L2W":
+                    if layer["hyper"] not in {"EMIT_L2W", "MSI_L2A"}:
                         da[da < 0] = np.nan
                     x_axis_options = {"label_offset": "30px"}
                 else:
@@ -335,12 +365,14 @@ class SpectralWidget(widgets.HBox):
                     "y": {"label_offset": "35px"},
                 }
 
+                plot_style = {"marker": "circle"} if layer["hyper"] == "MSI_L2A" else {}
                 if not stack_btn.value:
                     plt.clear()
                     plt.plot(
                         da.coords[da.dims[0]].values,
                         da.values,
                         axes_options=axes_options,
+                        **plot_style,
                     )
                 else:
                     color = np.random.rand(
@@ -358,6 +390,7 @@ class SpectralWidget(widgets.HBox):
                         da.values,
                         color=color,
                         axes_options=axes_options,
+                        **plot_style,
                     )
                     try:
                         if isinstance(self._fig.axes[0], bqplot.ColorAxis):

@@ -779,53 +779,95 @@ class Map(_LeafmapMapBase):
         vmax=0.2,
         layer_name="Sentinel-2 MSI",
         zoom_to_layer=True,
+        target_resolution=20,
+        backend=None,
     ):
-        """Add Sentinel-2 MSI Level-2A RGB as a georeferenced map layer.
+        """Map Level-2A RGB and expose calibrated bands to the Spectral tool.
 
         Args:
-            source: Extracted Level-2A SAFE, RGB reflectance GeoTIFF, or
-                georeferenced three-band RGB DataArray from plot_emit_s2_rgb.
-            bounds: West, south, east, north view bounds in EPSG:4326.
-                Required for a SAFE or GeoTIFF; optional for a DataArray.
-            vmin, vmax: Linear reflectance display limits.
-            layer_name: Name shown in the map layers control.
-            zoom_to_layer: Whether to fit the map to the displayed area.
+            source: Extracted Level-2A SAFE or Dataset from read_msi_l2a()
+                with the three RGB bands and at least one additional MSI band.
+            bounds: WGS84 west, south, east, north bounds. For a SAFE, required
+                and used to limit the read; for a Dataset, only sets the view.
+            vmin: Lower RGB reflectance display limit.
+            vmax: Upper RGB reflectance display limit.
+            layer_name: Unique name in the map and Spectral tool.
+            zoom_to_layer: Fit the map to the requested bounds or the layer.
+            target_resolution: Common SAFE read grid in meters. The reader
+                uses nearest-neighbor samples from each band's native grid.
+            backend: Optional SAFE reader backend ("terrio" or "legacy").
 
-        This RGB layer supports panning and zooming, not spectral clicks.
+        Use add("spectral") to sample the Dataset, not the stretched RGB.
+        The wavelength axis uses nominal MSI band centers.
         """
+        import base64
+        from io import BytesIO
         from math import isfinite
-        from pathlib import Path
-        from tempfile import TemporaryDirectory
 
         import rioxarray  # noqa: F401
+        from affine import Affine
+        from ipyleaflet import ImageOverlay
         from PIL import Image
         from rasterio.warp import transform_bounds
 
-        from .pair_rgb import _display_rgba, _read_s2_rgb
+        from .msi_l2a import _MSI_L2A_WAVELENGTHS, read_msi_l2a
+        from .pair_rgb import _S2_RGB, _display_rgba
 
         if not (isfinite(vmin) and isfinite(vmax) and vmin < vmax):
             raise ValueError("Set finite display limits with vmin less than vmax.")
-        if isinstance(source, xr.DataArray):
-            if source.ndim != 3 or source.shape[0] != 3 or source.rio.crs is None:
-                raise ValueError(
-                    "Expected a georeferenced DataArray in RGB, y, x order."
-                )
-            rgb = source
-            if rgb.rio.crs.to_epsg() != 3857:
-                rgb = rgb.rio.reproject("EPSG:3857")
+        if not hasattr(self, "cog_layer_dict"):
+            self.cog_layer_dict = {}
+        if layer_name in self.cog_layer_dict:
+            raise ValueError(f"Choose a unique layer name: {layer_name}.")
+        if isinstance(source, xr.Dataset):
+            ds = source
         else:
             if bounds is None:
-                raise ValueError("Supply WGS84 bounds for a SAFE or RGB GeoTIFF.")
-            rgb = _read_s2_rgb(source, bounds)
+                raise ValueError("Supply WGS84 bounds when reading a SAFE.")
+            ds = read_msi_l2a(
+                source,
+                bands=tuple(_MSI_L2A_WAVELENGTHS),
+                bounds=bounds,
+                target_resolution=target_resolution,
+                backend=backend,
+            )
+        bands = tuple(b for b in _MSI_L2A_WAVELENGTHS if b in ds.data_vars)
+        if (
+            len(bands) < 4
+            or not set(_S2_RGB).issubset(bands)
+            or any(ds[b].dims != ("y", "x") for b in bands)
+            or not {"crs", "transform"}.issubset(ds.attrs)
+        ):
+            raise ValueError(
+                "Use read_msi_l2a() to load georeferenced RGB and additional MSI bands."
+            )
+        rgb = ds[list(_S2_RGB)].to_array(dim="band").rio.write_crs(ds.attrs["crs"])
+        rgb = rgb.rio.write_transform(Affine(*ds.attrs["transform"])).rio.write_nodata(
+            np.nan
+        )
+        if rgb.rio.crs.to_epsg() != 3857:
+            rgb = rgb.rio.reproject("EPSG:3857")
         west, south, east, north = transform_bounds(
             rgb.rio.crs, "EPSG:4326", *rgb.rio.bounds()
         )
-        with TemporaryDirectory(prefix="hypercoast-msi-rgb-") as directory:
-            png = Path(directory) / "rgb.png"
-            Image.fromarray(
-                (_display_rgba(rgb, vmin, vmax) * 255).astype("uint8")
-            ).save(png)
-            self.image_overlay(str(png), ((south, west), (north, east)), layer_name)
+        buffer = BytesIO()
+        Image.fromarray((_display_rgba(rgb, vmin, vmax) * 255).astype("uint8")).save(
+            buffer, format="PNG"
+        )
+        uri = "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode(
+            "ascii"
+        )
+        layer = ImageOverlay(
+            url=uri, bounds=((south, west), (north, east)), name=layer_name
+        )
+        self.add(layer)
+        self.cog_layer_dict[layer_name] = {
+            "hyper": "MSI_L2A",
+            "xds": ds,
+            "bands": bands,
+            "wavelengths": np.array([_MSI_L2A_WAVELENGTHS[b] for b in bands]),
+            "layer": layer,
+        }
         if zoom_to_layer:
             if bounds is not None:
                 west, south, east, north = bounds
