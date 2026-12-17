@@ -55,3 +55,19 @@ imagery. This function requires the visualization dependencies and
 Pillow (install `hypercoast[viz,legacy]`).
 
 ::: hypercoast.pair_previews
+
+## Compare aligned RGB after downloading a pair
+
+```python
+from hypercoast import plot_emit_s2_rgb
+
+plot_emit_s2_rgb(emit_file, s2_safe, bbox)
+```
+
+The selected L2A files are placed on the same Sentinel-2 display grid
+and rendered with the same reflectance limits. Resampling EMIT to this
+grid does not increase its real spatial resolution. This helper needs
+the legacy and visualization extras. Pass `return_rgb=True` if the
+two aligned arrays are also needed for maps.
+
+::: hypercoast.pair_rgb
