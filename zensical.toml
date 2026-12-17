@@ -97,6 +97,7 @@ nav = [
     { "neon module" = "neon.md" },
     { "pace module" = "pace.md" },
     { "prisma module" = "prisma.md" },
+    { "raster_fusion module" = "raster_fusion.md" },
     { "registry module" = "registry.md" },
     { "spectral module" = "spectral.md" },
     { "summary module" = "summary.md" },
