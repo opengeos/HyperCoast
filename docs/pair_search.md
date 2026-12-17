@@ -39,3 +39,19 @@ products before choosing a fusion pair. Footprint geometry uses terrio,
 which HyperCoast already installs, so no extra is needed.
 
 ::: hypercoast.pair_search
+
+## Preview Level-2A pairs
+
+```python
+from hypercoast import plot_emit_s2_pair_previews
+
+plot_emit_s2_pair_previews(pairs, bbox=(-96.6, 28.15, -95.7, 28.8))
+```
+
+Each row shows the exact EMIT and Sentinel-2 catalog thumbnail, when
+available. These browse images are not co-registered and do not share a
+common stretch. Use them to screen candidates before downloading original
+imagery. This function requires the visualization dependencies and
+Pillow (install `hypercoast[viz,legacy]`).
+
+::: hypercoast.pair_previews
