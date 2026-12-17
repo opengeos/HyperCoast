@@ -191,6 +191,10 @@ def fuse_aligned_rasters(
             # mode of a direct write rather than a private temp-file mode.
             tmp = out_path.parent / f".{out_path.name}.{uuid.uuid4().hex}.tmp.tif"
             padded = tile_size + 2 * halo
+            step = tile_size * ratio
+            # Largest TIFF block size (a multiple of 16) dividing the write
+            # step, so each window covers whole compressed blocks.
+            block = next((b for b in (256, 128, 64, 32, 16) if step % b == 0), 256)
             border = halo * ratio
             with rasterio.open(
                 tmp,
@@ -204,6 +208,8 @@ def fuse_aligned_rasters(
                 dtype="float32",
                 nodata=np.nan,
                 tiled=True,
+                blockxsize=block,
+                blockysize=block,
                 compress="deflate",
                 BIGTIFF="IF_SAFER",
             ) as target:

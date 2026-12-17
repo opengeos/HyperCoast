@@ -28,4 +28,8 @@ inside the callback. The output contains NoData where either input lacks
 support. Only the core of each tile is written; an optional halo supplies
 additional model context. No model or weights are included.
 
+This function writes the output window by window with rasterio, so it needs
+the `legacy` extra (`pip install "hypercoast[legacy]"`). It does not go
+through the `terrio` I/O backend, which has no windowed GeoTIFF writer.
+
 ::: hypercoast.raster_fusion

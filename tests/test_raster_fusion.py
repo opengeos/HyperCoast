@@ -146,3 +146,14 @@ def test_fallback_does_not_replace_file_created_during_publish(tmp_path, monkeyp
         hypercoast.fuse_aligned_rasters(l, h, out, lambda a, b: np.ones_like(b))
     assert out.read_bytes() == b"other writer"
     assert set(tmp_path.iterdir()) == {l, h, out}
+
+
+def test_output_blocks_align_with_write_windows(tmp_path):
+    l, h, out = (tmp_path / n for n in ("low.tif", "high.tif", "out.tif"))
+    _write(l, np.ones((1, 4, 4), np.float32), 60)
+    _write(h, np.ones((1, 12, 12), np.float32), 20)
+    hypercoast.fuse_aligned_rasters(
+        l, h, out, lambda a, b: np.ones_like(b), tile_size=32
+    )
+    with rasterio.open(out) as f:
+        assert f.block_shapes[0] == (32, 32)
