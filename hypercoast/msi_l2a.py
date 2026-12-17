@@ -32,6 +32,138 @@ _MSI_L2A_RESOLUTION = {
 }
 
 
+# Nominal MSI band centers (nm), for plotting discrete bands from either platform.
+_MSI_L2A_WAVELENGTHS = {
+    "B01": 443,
+    "B02": 490,
+    "B03": 560,
+    "B04": 665,
+    "B05": 705,
+    "B06": 740,
+    "B07": 783,
+    "B08": 842,
+    "B8A": 865,
+    "B09": 945,
+    "B11": 1610,
+    "B12": 2190,
+}
+
+
+def _msi_l2a_transform(dataset):
+    """Derive a validated north-up Affine transform matching Dataset coordinates.
+
+    Args:
+        dataset: An xarray.Dataset with ``x`` and ``y`` coordinates plus
+            ``crs`` and ``transform`` attributes.
+
+    Returns:
+        affine.Affine: Pixel-edge transform aligned with ``dataset``'s current
+        ``x`` and ``y`` coordinates.
+
+    Raises:
+        ValueError: If CRS, transform, or regular ``x``/``y`` coordinates are
+            missing, rotated, or invalid.
+    """
+    from affine import Affine
+
+    if not {"crs", "transform"}.issubset(dataset.attrs):
+        raise ValueError("Dataset must define 'crs' and 'transform' attributes.")
+    if "x" not in dataset.coords or "y" not in dataset.coords:
+        raise ValueError("Dataset must define 'x' and 'y' coordinates.")
+    x = np.asarray(dataset.coords["x"].values, dtype=float)
+    y = np.asarray(dataset.coords["y"].values, dtype=float)
+    if x.ndim != 1 or y.ndim != 1 or x.size == 0 or y.size == 0:
+        raise ValueError("Dataset 'x' and 'y' coordinates must be non-empty 1D arrays.")
+    if not (np.isfinite(x).all() and np.isfinite(y).all()):
+        raise ValueError("Dataset 'x' and 'y' coordinates must be finite.")
+
+    try:
+        raw_transform = tuple(float(v) for v in dataset.attrs["transform"])
+        if len(raw_transform) < 6:
+            raise ValueError
+        attr_affine = Affine(*raw_transform[:6])
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "Dataset 'transform' attribute must have 6 finite values."
+        ) from exc
+
+    if (
+        not np.isfinite(tuple(attr_affine)[:6]).all()
+        or attr_affine.b != 0
+        or attr_affine.d != 0
+        or attr_affine.a == 0
+        or attr_affine.e == 0
+    ):
+        raise ValueError("Dataset 'transform' must be a finite, unrotated Affine.")
+
+    if x.size >= 2:
+        x_diffs = np.diff(x)
+        dx = float(x_diffs[0])
+        if dx == 0 or not np.allclose(x_diffs, dx, rtol=1e-5, atol=1e-6):
+            raise ValueError("Dataset 'x' coordinates must be regularly spaced.")
+    else:
+        dx = float(attr_affine.a)
+
+    if y.size >= 2:
+        y_diffs = np.diff(y)
+        dy = float(y_diffs[0])
+        if dy == 0 or not np.allclose(y_diffs, dy, rtol=1e-5, atol=1e-6):
+            raise ValueError("Dataset 'y' coordinates must be regularly spaced.")
+    else:
+        dy = float(attr_affine.e)
+
+    return Affine(dx, 0.0, float(x[0]) - 0.5 * dx, 0.0, dy, float(y[0]) - 0.5 * dy)
+
+
+def _pick_msi_l2a(dataset, bands, lat, lon, *, grid_transform=None):
+    """Return calibrated samples from the containing pixel, not the display RGB.
+
+    Args:
+        dataset: Georeferenced Sentinel-2 MSI Level-2A Dataset.
+        bands: Sequence of band names to sample.
+        lat: Click latitude in WGS84 degrees.
+        lon: Click longitude in WGS84 degrees.
+        grid_transform: Optional prevalidated ``affine.Affine`` matching
+            ``dataset``'s coordinates.
+
+    Returns:
+        Tuple of ``((pixel_lat, pixel_lon), values)`` or ``None`` if the click
+        falls outside the valid domain or RGB pixels are non-finite.
+    """
+    from rasterio.transform import rowcol
+    from rasterio.warp import transform
+
+    if not np.isfinite([lat, lon]).all() or not (
+        -90 <= lat <= 90 and -180 <= lon <= 180
+    ):
+        return None
+    crs = dataset.attrs["crs"]
+    try:
+        xs, ys = transform("EPSG:4326", crs, [lon], [lat])
+    except Exception:
+        # GDAL projection-domain errors (CPLE_AppDefinedError) do not subclass RasterioError.
+        return None
+    if not np.isfinite([xs[0], ys[0]]).all():
+        return None
+    affine = (
+        grid_transform if grid_transform is not None else _msi_l2a_transform(dataset)
+    )
+    row, col = rowcol(affine, xs[0], ys[0])
+    if not (0 <= row < dataset.sizes["y"] and 0 <= col < dataset.sizes["x"]):
+        return None
+    pixel = dataset.isel(y=row, x=col)
+    if not all(np.isfinite(pixel[band].item()) for band in ("B04", "B03", "B02")):
+        return None
+    values = np.array([pixel[band].item() for band in bands])
+    try:
+        lons, lats = transform(crs, "EPSG:4326", [pixel.x.item()], [pixel.y.item()])
+    except Exception:
+        return None
+    if not np.isfinite([lats[0], lons[0]]).all():
+        return None
+    return (lats[0], lons[0]), values
+
+
 def _msi_l2a_calibration(metadata, bands):
     """Read original SAFE radiometric metadata without assuming a modern offset."""
     from math import isfinite

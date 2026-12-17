@@ -930,6 +930,14 @@ def emit_xarray(
         elif "bands" in list(out_xr.dims) and band in out_xr.coords:
             out_xr = out_xr.swap_dims({"bands": band})
 
+    early_wavelength_select = (
+        unpacked_bmask is None
+        and wavelengths is not None
+        and "wavelengths" in out_xr.dims
+    )
+    if early_wavelength_select:
+        out_xr = out_xr.sel(wavelengths=wavelengths, method=method)
+
     # Apply Quality and Band Masks, set fill values to NaN
     for var in list(ds.data_vars):
         raw = np.asarray(out_xr[var].values)
@@ -948,7 +956,11 @@ def emit_xarray(
         out_xr = ortho_xr(out_xr)
         out_xr.attrs["Orthorectified"] = "True"
 
-    if wavelengths is not None and "wavelengths" in out_xr.coords:
+    if (
+        not early_wavelength_select
+        and wavelengths is not None
+        and "wavelengths" in out_xr.coords
+    ):
         out_xr = out_xr.sel(wavelengths=wavelengths, method=method)
 
     if "wavelengths" in out_xr.dims or "wavelengths" in out_xr.coords:
