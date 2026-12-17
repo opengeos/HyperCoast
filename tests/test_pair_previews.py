@@ -1,3 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Bingqing Liu
+#
+# SPDX-License-Identifier: MIT
+
+import logging
 from io import BytesIO
 
 import pytest
@@ -95,3 +100,80 @@ def test_no_results_and_wrong_level():
     plt.close(fig)
     with pytest.raises(ValueError, match="Level-2A"):
         pair_previews.plot_emit_s2_pair_previews([row(level="L1B")], (0, 0, 1, 1))
+    with pytest.raises(ValueError, match="bbox"):
+        pair_previews.plot_emit_s2_pair_previews([], (10, 0, 5, 1))
+
+
+def test_stac_pagination_anonymous_auth_and_debug_logging(monkeypatch, caplog):
+    import requests
+
+    buf = BytesIO()
+    Image.new("RGB", (2, 2), "blue").save(buf, format="PNG")
+    next_page = f"{pair_previews._STAC}?page=2"
+    seen_auth = []
+
+    class Response:
+        status_code = 200
+        is_redirect = False
+        content = buf.getvalue()
+
+        def __init__(self, data):
+            self.data = data
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self.data
+
+    def request(url, **kwargs):
+        seen_auth.append(kwargs.get("auth"))
+        if url == pair_previews._CMR:
+            raise requests.ConnectionError("network down")
+        if url == pair_previews._STAC:
+            return Response(
+                {
+                    "features": [
+                        {
+                            "properties": {"s2:product_uri": "Page1.SAFE"},
+                            "assets": {"thumbnail": {"href": S2}},
+                        }
+                    ],
+                    "links": [
+                        {"rel": "next", "method": "GET", "href": next_page},
+                    ],
+                }
+            )
+        if url == next_page:
+            return Response(
+                {
+                    "features": [
+                        {
+                            "properties": {"s2:product_uri": "Page2.SAFE"},
+                            "assets": {"thumbnail": {"href": S2}},
+                        }
+                    ],
+                    "links": [
+                        {
+                            "rel": "next",
+                            "method": "GET",
+                            "href": "https://evil.example/v1/search?page=3",
+                        }
+                    ],
+                }
+            )
+        assert url == S2
+        return Response({})
+
+    monkeypatch.setattr(requests, "get", request)
+    with caplog.at_level(logging.DEBUG, logger=pair_previews.__name__):
+        fig = pair_previews.plot_emit_s2_pair_previews(
+            [row(s2_product="Page2.SAFE")], (0, 0, 1, 1)
+        )
+    # EMIT failed -> placeholder + debug log; S2 found on page 2 -> image shown
+    assert [len(ax.images) for ax in fig.axes] == [0, 1]
+    assert any("network down" in rec.message for rec in caplog.records)
+    assert all(callable(auth) for auth in seen_auth)
+    sentinel = object()
+    assert seen_auth[0](sentinel) is sentinel
+    plt.close(fig)

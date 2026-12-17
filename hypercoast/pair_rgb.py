@@ -14,10 +14,24 @@ _S2_RGB = ("B04", "B03", "B02")
 
 
 def _read_s2_rgb(source, bbox):
+    """Read Sentinel-2 L2A RGB reflectance clipped to ``bbox`` in EPSG:3857.
+
+    Args:
+        source: Local extracted SAFE directory or 3-band float GeoTIFF.
+        bbox: Validated WGS84 west, south, east, north tuple.
+
+    Returns:
+        xarray.DataArray: Three-band RGB reflectance reprojected to EPSG:3857.
+
+    Raises:
+        ValueError: If ``source`` is not a valid reflectance product or does
+            not overlap ``bbox``.
+    """
     import numpy as np
     import rasterio
     import rioxarray
     from affine import Affine
+    from rioxarray.exceptions import NoDataInBounds
 
     source = Path(source)
     if source.is_file():
@@ -32,7 +46,12 @@ def _read_s2_rgb(source, bbox):
                     "three-band floating-point reflectance GeoTIFF in RGB order."
                 )
         with rioxarray.open_rasterio(source, masked=True) as rgb:
-            rgb = rgb.rio.clip_box(*bbox, crs="EPSG:4326").load()
+            try:
+                rgb = rgb.rio.clip_box(*bbox, crs="EPSG:4326").load()
+            except NoDataInBounds as exc:
+                raise ValueError(
+                    "Sentinel-2 source does not overlap the requested bbox."
+                ) from exc
     else:
         bands = list(_S2_RGB)
         with read_msi_l2a(source, bands=bands, bounds=bbox, backend="legacy") as ds:
@@ -43,6 +62,17 @@ def _read_s2_rgb(source, bbox):
 
 
 def _display_rgba(rgb, vmin, vmax):
+    """Scale a 3-band reflectance DataArray into an RGBA display array.
+
+    Args:
+        rgb: Three-band ``xarray.DataArray`` with shape ``(3, y, x)``.
+        vmin: Lower linear reflectance stretch bound.
+        vmax: Upper linear reflectance stretch bound.
+
+    Returns:
+        numpy.ndarray: Float array of shape ``(y, x, 4)`` in ``[0, 1]`` where
+        alpha is 0 for pixels with any non-finite band.
+    """
     import numpy as np
 
     values = np.moveaxis(rgb.values, 0, -1)
@@ -78,6 +108,10 @@ def plot_emit_s2_rgb(
         Matplotlib Figure, or (Figure, EMIT RGB, Sentinel-2 RGB) if requested.
         The EMIT resampling is for visualization only, not fusion or an
         increase in EMIT's native spatial resolution.
+
+    Raises:
+        ValueError: If ``wavelengths``, ``vmin``/``vmax``, ``bbox``, or the
+            Sentinel-2 source are invalid.
     """
     import matplotlib.pyplot as plt
     import rioxarray
@@ -88,7 +122,19 @@ def plot_emit_s2_rgb(
     if not (math.isfinite(vmin) and math.isfinite(vmax) and vmin < vmax):
         raise ValueError("Set finite display limits with vmin less than vmax.")
 
-    bbox = tuple(float(v) for v in bbox)
+    try:
+        bbox = tuple(float(v) for v in bbox)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "bbox must be a finite WGS84 west, south, east, north box."
+        ) from exc
+    if (
+        len(bbox) != 4
+        or not all(math.isfinite(v) for v in bbox)
+        or not (-180 <= bbox[0] < bbox[2] <= 180 and -90 <= bbox[1] < bbox[3] <= 90)
+    ):
+        raise ValueError("bbox must be a finite WGS84 west, south, east, north box.")
+
     s2_rgb = _read_s2_rgb(s2_source, bbox)
     with TemporaryDirectory(prefix="hypercoast-emit-rgb-") as directory:
         tif = Path(directory) / "emit-rgb.tif"
@@ -97,7 +143,6 @@ def plot_emit_s2_rgb(
         ) as dataset:
             emit_to_image(
                 dataset,
-                wavelengths=list(wavelengths),
                 output=str(tif),
                 backend="legacy",
             )

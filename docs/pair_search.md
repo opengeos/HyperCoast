@@ -90,3 +90,6 @@ bands. Clicks use the Level-2A Dataset, not the stretched RGB image.
 The SAFE reader samples native 10, 20, and 60 m measurements onto a
 common 20 m grid by nearest neighbor; that does not add detail to the
 coarser bands. This is surface reflectance, not ACOLITE L2W Rrs.
+`add_msi_l2a()` and `add("spectral")` require the Leafmap backend
+(`hypercoast.Map(backend="leafmap")`, the default outside browser/WASM
+environments).

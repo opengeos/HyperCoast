@@ -784,8 +784,13 @@ class Map(_LeafmapMapBase):
     ):
         """Map Level-2A RGB and expose calibrated bands to the Spectral tool.
 
+        Use ``add("spectral")`` to sample the Dataset, not the stretched RGB.
+        The wavelength axis uses nominal MSI band centers. This method uses
+        the Leafmap/ipyleaflet backend and sends an inline PNG overlay, so
+        subset large scenes with ``bounds`` to keep the frontend payload small.
+
         Args:
-            source: Extracted Level-2A SAFE or Dataset from read_msi_l2a()
+            source: Extracted Level-2A SAFE or Dataset from ``read_msi_l2a()``
                 with the three RGB bands and at least one additional MSI band.
             bounds: WGS84 west, south, east, north bounds. For a SAFE, required
                 and used to limit the read; for a Dataset, only sets the view.
@@ -797,24 +802,51 @@ class Map(_LeafmapMapBase):
                 uses nearest-neighbor samples from each band's native grid.
             backend: Optional SAFE reader backend ("terrio" or "legacy").
 
-        Use add("spectral") to sample the Dataset, not the stretched RGB.
-        The wavelength axis uses nominal MSI band centers.
+        Raises:
+            ImportError: If the optional ``legacy`` dependencies (``PIL``,
+                ``rasterio``, ``rioxarray``) are not installed.
+            ValueError: If display limits, bounds, layer name, or Dataset
+                bands/georeferencing are invalid.
         """
         import base64
         from io import BytesIO
         from math import isfinite
 
-        import rioxarray  # noqa: F401
-        from affine import Affine
         from ipyleaflet import ImageOverlay
-        from PIL import Image
-        from rasterio.warp import transform_bounds
 
-        from .msi_l2a import _MSI_L2A_WAVELENGTHS, read_msi_l2a
+        try:
+            import rioxarray  # noqa: F401
+            from PIL import Image
+            from rasterio.warp import transform_bounds
+        except ImportError as exc:
+            raise ImportError(
+                "add_msi_l2a() requires the 'legacy' dependencies "
+                "(install 'hypercoast[legacy]')."
+            ) from exc
+
+        from .msi_l2a import _MSI_L2A_WAVELENGTHS, _msi_l2a_transform, read_msi_l2a
         from .pair_rgb import _S2_RGB, _display_rgba
 
         if not (isfinite(vmin) and isfinite(vmax) and vmin < vmax):
             raise ValueError("Set finite display limits with vmin less than vmax.")
+        if bounds is not None:
+            try:
+                bounds = tuple(float(v) for v in bounds)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    "bounds must be a finite WGS84 west, south, east, north box."
+                ) from exc
+            if (
+                len(bounds) != 4
+                or not np.isfinite(bounds).all()
+                or not (
+                    -180 <= bounds[0] < bounds[2] <= 180
+                    and -90 <= bounds[1] < bounds[3] <= 90
+                )
+            ):
+                raise ValueError(
+                    "bounds must be a finite WGS84 west, south, east, north box."
+                )
         if not hasattr(self, "cog_layer_dict"):
             self.cog_layer_dict = {}
         if layer_name in self.cog_layer_dict:
@@ -841,10 +873,9 @@ class Map(_LeafmapMapBase):
             raise ValueError(
                 "Use read_msi_l2a() to load georeferenced RGB and additional MSI bands."
             )
+        grid_transform = _msi_l2a_transform(ds)
         rgb = ds[list(_S2_RGB)].to_array(dim="band").rio.write_crs(ds.attrs["crs"])
-        rgb = rgb.rio.write_transform(Affine(*ds.attrs["transform"])).rio.write_nodata(
-            np.nan
-        )
+        rgb = rgb.rio.write_transform(grid_transform).rio.write_nodata(np.nan)
         if rgb.rio.crs.to_epsg() != 3857:
             rgb = rgb.rio.reproject("EPSG:3857")
         west, south, east, north = transform_bounds(
@@ -866,6 +897,7 @@ class Map(_LeafmapMapBase):
             "xds": ds,
             "bands": bands,
             "wavelengths": np.array([_MSI_L2A_WAVELENGTHS[b] for b in bands]),
+            "transform": grid_transform,
             "layer": layer,
         }
         if zoom_to_layer:

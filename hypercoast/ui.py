@@ -25,6 +25,39 @@ from .tanager import extract_tanager
 from .wyvern import extract_wyvern
 
 
+def _is_compatible_spectral_axis(spectral_data, axis_key, axis_values, sample_len):
+    """Return True if a new spectrum matches the axis already in spectral_data.
+
+    Args:
+        spectral_data: Existing mapping stored on ``map._spectral_data``.
+        axis_key: Wavelength column key (``"wavelength"``, ``"wavelengths"``,
+            or ``None`` for keyless sensors).
+        axis_values: Array-like axis values when ``axis_key`` is not ``None``.
+        sample_len: Length of the new spectrum array.
+
+    Returns:
+        bool: Whether the new spectrum can be stored alongside existing entries.
+    """
+    if axis_key is not None and len(np.asarray(axis_values)) != sample_len:
+        return False
+    if not spectral_data:
+        return True
+    existing_key = next(
+        (key for key in ("wavelength", "wavelengths") if key in spectral_data), None
+    )
+    if existing_key is not None:
+        if axis_key != existing_key:
+            return False
+        return bool(
+            np.array_equal(
+                np.asarray(spectral_data[existing_key]), np.asarray(axis_values)
+            )
+        )
+    if axis_key is not None:
+        return False
+    return len(next(iter(spectral_data.values()))) == sample_len
+
+
 class SpectralWidget(widgets.HBox):
     """
     A widget for spectral data visualization on a map.
@@ -195,6 +228,8 @@ class SpectralWidget(widgets.HBox):
                 layer_name = layers_widget.value
                 layer = self._host_map.cog_layer_dict[layer_name]
                 l2w_hit = None
+                msi_values = None
+                waves = None
                 if layer["hyper"] == "EMIT_L2W":
                     l2w_hit = layer["source"].pick(lat, lon, layer["max_distance_m"])
                     if l2w_hit is None:
@@ -207,22 +242,6 @@ class SpectralWidget(widgets.HBox):
                             )
                         return
                     waves = np.asarray(layer["source"].wavelengths)
-                    stored = self._host_map._spectral_data.get("wavelength")
-                    if stored is not None and not np.array_equal(
-                        np.asarray(stored), waves
-                    ):
-                        # Spectra share one wavelength column; refuse to store
-                        # one on a different axis rather than mislabel it.
-                        with self._output_widget:
-                            self._output_widget.clear_output()
-                            # The figure is gone from the output; show it again
-                            # on the next valid click.
-                            self._show_plot = False
-                            print(
-                                "This layer's wavelengths differ from the spectra "
-                                "already collected. Click reset to start over."
-                            )
-                        return
                     row, col, _ = l2w_hit
                     lat, lon = (
                         float(field[row, col])
@@ -233,34 +252,31 @@ class SpectralWidget(widgets.HBox):
                 elif layer["hyper"] == "MSI_L2A":
                     from .msi_l2a import _pick_msi_l2a
 
-                    hit = _pick_msi_l2a(layer["xds"], layer["bands"], lat, lon)
-                    waves = layer["wavelengths"]
-                    stored = self._host_map._spectral_data.get("wavelength")
-                    if hit is None or (
-                        stored is not None and not np.array_equal(stored, waves)
-                    ):
+                    hit = _pick_msi_l2a(
+                        layer["xds"],
+                        layer["bands"],
+                        lat,
+                        lon,
+                        grid_transform=layer.get("transform"),
+                    )
+                    if hit is None:
                         with self._output_widget:
                             self._output_widget.clear_output()
                             self._show_plot = False
                             print(
-                                "No valid reflectance here. Choose a pixel in the MSI RGB layer."
-                                if hit is None
-                                else "Wavelengths differ. Click reset to start over."
+                                "No valid reflectance here. "
+                                "Choose a pixel in the MSI RGB layer."
                             )
                         return
+                    waves = layer["wavelengths"]
                     latlon, msi_values = hit
                     lat, lon = latlon
 
-                if not hasattr(self._host_map, "_plot_markers"):
-                    self._host_map._plot_markers = []
-                markers = self._host_map._plot_markers
-                marker_cluster = self._host_map._plot_marker_cluster
-                markers.append(ipyleaflet.Marker(location=latlon, draggable=False))
-                marker_cluster.markers = markers
-                self._host_map._plot_marker_cluster = marker_cluster
-
                 xlabel = "Wavelength (nm)"
                 ylabel = "Reflectance"
+                axis_key = None
+                axis_values = None
+                da = None
 
                 ds = self._host_map.cog_layer_dict[layer_name]["xds"]
 
@@ -275,32 +291,29 @@ class SpectralWidget(widgets.HBox):
                         values, dims=["wavelength"], coords={"wavelength": waves}
                     )
                     ylabel = "Rrs (sr⁻¹)"
-                    self._host_map._spectral_data.setdefault("wavelength", waves)
+                    axis_key = "wavelength"
+                    axis_values = waves
 
                 elif layer["hyper"] == "MSI_L2A":
                     da = xr.DataArray(
                         msi_values, dims=["wavelength"], coords={"wavelength": waves}
                     )
                     ylabel = "Surface reflectance"
-                    self._host_map._spectral_data.setdefault("wavelength", waves)
+                    axis_key = "wavelength"
+                    axis_values = waves
 
                 elif self._host_map.cog_layer_dict[layer_name]["hyper"] == "EMIT":
                     da = ds.sel(latitude=lat, longitude=lon, method="nearest")[
                         "reflectance"
                     ]
+                    axis_key = "wavelength"
+                    axis_values = ds["wavelength"].values
 
-                    if "wavelength" not in self._host_map._spectral_data:
-                        self._host_map._spectral_data["wavelength"] = ds[
-                            "wavelength"
-                        ].values
                 elif self._host_map.cog_layer_dict[layer_name]["hyper"] == "TANAGER":
                     da = extract_tanager(ds, lat, lon)
                     ylabel = "TOA Radiance"
-
-                    if "wavelength" not in self._host_map._spectral_data:
-                        self._host_map._spectral_data["wavelength"] = ds[
-                            "wavelength"
-                        ].values
+                    axis_key = "wavelength"
+                    axis_values = ds["wavelength"].values
 
                     # da = da.swap_dims({"band": "wavelength"})
                 elif self._host_map.cog_layer_dict[layer_name]["hyper"] == "PACE":
@@ -312,10 +325,8 @@ class SpectralWidget(widgets.HBox):
                             dims=["wavelength"],
                             coords={"wavelength": ds["wavelength"]},
                         )
-                    if "wavelengths" not in self._host_map._spectral_data:
-                        self._host_map._spectral_data["wavelengths"] = ds[
-                            "wavelength"
-                        ].values
+                    axis_key = "wavelengths"
+                    axis_values = ds["wavelength"].values
 
                 elif self._host_map.cog_layer_dict[layer_name]["hyper"] == "DESIS":
                     da = extract_desis(ds, lat, lon)
@@ -348,7 +359,45 @@ class SpectralWidget(widgets.HBox):
                 elif self._host_map.cog_layer_dict[layer_name]["hyper"] == "WYVERN":
                     da = extract_wyvern(ds, lat, lon)
 
-                self._host_map._spectral_data[f"({lat:.4f} {lon:.4f})"] = da.values
+                if da is None:
+                    return
+
+                if not _is_compatible_spectral_axis(
+                    self._host_map._spectral_data,
+                    axis_key,
+                    axis_values,
+                    len(da.values),
+                ):
+                    # Spectra share one wavelength column; refuse to store
+                    # one on a different axis rather than mislabel it.
+                    with self._output_widget:
+                        self._output_widget.clear_output()
+                        # The figure is gone from the output; show it again
+                        # on the next valid click.
+                        self._show_plot = False
+                        print(
+                            "This layer's wavelengths differ from the spectra "
+                            "already collected. Click reset to start over."
+                        )
+                    return
+
+                if axis_key is not None:
+                    self._host_map._spectral_data.setdefault(axis_key, axis_values)
+
+                if not hasattr(self._host_map, "_plot_markers"):
+                    self._host_map._plot_markers = []
+                markers = self._host_map._plot_markers
+                marker_cluster = self._host_map._plot_marker_cluster
+                markers.append(ipyleaflet.Marker(location=latlon, draggable=False))
+                marker_cluster.markers = markers
+                self._host_map._plot_marker_cluster = marker_cluster
+
+                sample_key = (
+                    f"({lat:.6f} {lon:.6f})"
+                    if layer["hyper"] == "MSI_L2A"
+                    else f"({lat:.4f} {lon:.4f})"
+                )
+                self._host_map._spectral_data[sample_key] = da.values
 
                 if self._host_map.cog_layer_dict[layer_name]["hyper"] != "XARRAY":
                     if layer["hyper"] not in {"EMIT_L2W", "MSI_L2A"}:
