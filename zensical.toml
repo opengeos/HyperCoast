@@ -96,6 +96,7 @@ nav = [
     { "msi_water_quality module" = "msi_water_quality.md" },
     { "neon module" = "neon.md" },
     { "pace module" = "pace.md" },
+    { "pair_search module" = "pair_search.md" },
     { "prisma module" = "prisma.md" },
     { "raster_fusion module" = "raster_fusion.md" },
     { "registry module" = "registry.md" },
