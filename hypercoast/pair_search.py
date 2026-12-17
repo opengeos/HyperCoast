@@ -6,7 +6,7 @@
 
 import math
 import numbers
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 from .msi_download import CATALOGUE
@@ -73,7 +73,12 @@ def _utc(value, *, end=False):
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as exc:
         raise ValueError("Use ISO-8601 date or datetime strings.") from exc
-    if end and len(value) == 10:
+    try:
+        date.fromisoformat(value)
+        date_only = True
+    except ValueError:
+        date_only = False
+    if end and date_only:
         parsed += timedelta(days=1) - timedelta(microseconds=1)
     return parsed.replace(tzinfo=parsed.tzinfo or timezone.utc).astimezone(timezone.utc)
 
@@ -242,6 +247,21 @@ def _unwrap(x, origin):
     return (x - origin + 180) % 360 - 180 + origin
 
 
+def _unwrap_coordinates(coords, origin):
+    """Unwrap the longitudes of nested GeoJSON coordinates around ``origin``.
+
+    Args:
+        coords: A GeoJSON position or a nested list of positions.
+        origin: The reference longitude in degrees.
+
+    Returns:
+        The coordinates with every longitude within 180 degrees of ``origin``.
+    """
+    if coords and isinstance(coords[0], numbers.Real):
+        return [_unwrap(float(coords[0]), origin), *coords[1:]]
+    return [_unwrap_coordinates(c, origin) for c in coords]
+
+
 def _emit_footprint(item, origin):
     """Convert a CMR granule's polygons to a GeoJSON MultiPolygon.
 
@@ -404,7 +424,10 @@ def search_emit_s2_pairs(
     if limit is not None and (type(limit) is not int or limit < 1):
         raise ValueError("limit must be a positive integer or None.")
 
-    gap = timedelta(hours=max_time_gap_hours)
+    try:
+        gap = timedelta(hours=max_time_gap_hours)
+    except OverflowError as exc:
+        raise ValueError("max_time_gap_hours is too large.") from exc
     emit_type, s2_type, s2_level = _LEVELS[level]
     origin = (west + east) / 2
     aoi_ring = [[west, south], [east, south], [east, north], [west, north]]
@@ -424,6 +447,8 @@ def search_emit_s2_pairs(
         if max_cloud_cover is not None and (
             emit_cloud is None or emit_cloud >= max_cloud_cover
         ):
+            continue
+        if not item.get("id") or not item.get("time_start"):
             continue
         t = _utc(item["time_start"])
         footprint = _emit_footprint(item, origin)
@@ -446,12 +471,16 @@ def search_emit_s2_pairs(
     if not covered:
         return []
 
-    start_s2 = min(emits[i][1] for i in covered) - gap
-    end_s2 = max(emits[i][1] for i in covered) + gap
+    try:
+        start_s2 = min(emits[i][1] for i in covered) - gap
+        end_s2 = max(emits[i][1] for i in covered) + gap
+    except OverflowError as exc:
+        raise ValueError("max_time_gap_hours is too large.") from exc
     scenes, s2_features, s2_ids = [], [], set()
     for s2 in _s2_items(s2_type, aoi_wkt, start_s2, end_s2, timeout):
         geo = s2.get("GeoFootprint")
-        if not geo or s2["Id"] in s2_ids:
+        s2_start = (s2.get("ContentDate") or {}).get("Start")
+        if not geo or not s2.get("Id") or not s2_start or s2["Id"] in s2_ids:
             continue
         s2_cloud = next(
             (
@@ -466,23 +495,52 @@ def search_emit_s2_pairs(
         ):
             continue
         s2_ids.add(s2["Id"])
+        # Unwrap like the EMIT footprints so tiles near the antimeridian
+        # line up with the AOI.
+        geo = dict(geo, coordinates=_unwrap_coordinates(geo["coordinates"], origin))
         s2_features.append(({"s": len(scenes)}, geo))
-        scenes.append((s2, _utc(s2["ContentDate"]["Start"]), s2_cloud))
+        scenes.append((s2, _utc(s2_start), s2_cloud))
     if not scenes:
         return []
-    # The EMIT side is already clipped to the AOI, so this is the joint
-    # footprint inside the AOI.
-    shared = terrio.layer_algebra(
-        emit_clip,
-        _layer(s2_features),
-        "intersection",
-        keep_lower_dimension_geometries=False,
-        input_prefix="",
-        method_prefix="",
-    )
+    clipped = {}
+    for feature in emit_clip.to_geojson()["features"]:
+        clipped.setdefault(feature["properties"]["e"], []).append(feature)
+    pair_areas = {}
+    for e in sorted(covered):
+        # Intersect only Sentinel-2 scenes inside this scene's time window, so
+        # long searches do not build geometry for pairs years apart.
+        candidates = [
+            i for i, scene in enumerate(scenes) if abs(scene[1] - emits[e][1]) <= gap
+        ]
+        if not candidates:
+            continue
+        emit_layer = terrio.Layer.from_geojson(
+            {
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "type": "Feature",
+                        "properties": {"e": e},
+                        "geometry": f["geometry"],
+                    }
+                    for f in clipped[e]
+                ],
+            }
+        )
+        # The EMIT side is already clipped to the AOI, so this is the joint
+        # footprint inside the AOI.
+        shared = terrio.layer_algebra(
+            emit_layer,
+            _layer([s2_features[i] for i in candidates]),
+            "intersection",
+            keep_lower_dimension_geometries=False,
+            input_prefix="",
+            method_prefix="",
+        )
+        pair_areas.update(_areas(shared, local, ["e", "s"]))
 
     results = []
-    for (e, s), shared_area in _areas(shared, local, ["e", "s"]).items():
+    for (e, s), shared_area in pair_areas.items():
         emit, emit_time, emit_cloud = emits[e]
         s2, s2_time, s2_cloud = scenes[s]
         delta = abs(s2_time - emit_time)
@@ -492,12 +550,14 @@ def search_emit_s2_pairs(
         results.append(
             {
                 "emit_id": emit["id"],
-                "emit_product": emit.get("producer_granule_id") or emit["title"],
+                "emit_product": (
+                    emit.get("producer_granule_id") or emit.get("title") or emit["id"]
+                ),
                 "emit_level": level,
                 "emit_datetime": _iso(emit_time),
                 "emit_cloud_cover": emit_cloud,
                 "s2_id": s2["Id"],
-                "s2_product": s2["Name"],
+                "s2_product": s2.get("Name") or s2["Id"],
                 "s2_level": s2_level,
                 "s2_datetime": _iso(s2_time),
                 "s2_cloud_cover": s2_cloud,

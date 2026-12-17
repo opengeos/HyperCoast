@@ -224,3 +224,84 @@ def test_repeated_cmr_token_and_error_payload_raise(monkeypatch):
 def test_get_json_rejects_plain_http():
     with pytest.raises(RuntimeError, match="non-HTTPS"):
         pair_search._get_json("http://example.com", None, 1)
+
+
+def test_compact_date_end_covers_whole_day():
+    end = pair_search._utc("20241006", end=True)
+    assert pair_search._iso(end) == "2024-10-06T23:59:59.999999Z"
+    midnight = pair_search._utc("2024-10-06T00:00:00", end=True)
+    assert pair_search._iso(midnight) == "2024-10-06T00:00:00Z"
+
+
+@pytest.mark.parametrize("hours", [1e12, 18_000_000])
+def test_huge_time_gap_raises_value_error(monkeypatch, hours):
+    def query(url, params, timeout, headers=None):
+        return {"feed": {"entry": [emit()]}}, {}
+
+    monkeypatch.setattr(pair_search, "_get_json", query)
+    with pytest.raises(ValueError, match="too large"):
+        pair_search.search_emit_s2_pairs(
+            (0, 0, 1, 1), ("2024-01-01", "2024-01-01"), max_time_gap_hours=hours
+        )
+
+
+def test_incomplete_records_are_skipped(monkeypatch):
+    no_time = dict(emit(), id="E-no-time")
+    del no_time["time_start"]
+    no_start = s2("no-start", 0, 1, "2024-01-01T23:00:00Z")
+    del no_start["ContentDate"]
+
+    def query(url, params, timeout, headers=None):
+        if url == pair_search._CMR:
+            return {"feed": {"entry": [no_time, emit()]}}, {}
+        return {"value": [no_start, s2("ok", 0, 1, "2024-01-01T23:00:00Z")]}, {}
+
+    monkeypatch.setattr(pair_search, "_get_json", query)
+    out = pair_search.search_emit_s2_pairs((0, 0, 1, 1), ("2024-01-01", "2024-01-01"))
+    assert [(p["emit_id"], p["s2_id"]) for p in out] == [("G123-LPCLOUD", "ok")]
+
+
+def test_s2_footprint_is_unwrapped_near_antimeridian(monkeypatch):
+    near_dateline = dict(emit(), polygons=[["0 179 0 180 1 180 1 179 0 179"]])
+    wrapped = s2("wrapped", 0, 1, "2024-01-01T23:00:00Z")
+    # The same area as longitudes 179.5 to 180.5, given on the far side.
+    wrapped["GeoFootprint"] = box_geojson(-180.5, 0, -179.5, 1)
+
+    def query(url, params, timeout, headers=None):
+        if url == pair_search._CMR:
+            return {"feed": {"entry": [near_dateline]}}, {}
+        return {"value": [wrapped]}, {}
+
+    monkeypatch.setattr(pair_search, "_get_json", query)
+    out = pair_search.search_emit_s2_pairs(
+        (179, 0, 180, 1), ("2024-01-01", "2024-01-01")
+    )
+    assert [p["s2_id"] for p in out] == ["wrapped"]
+    assert 0.49 < out[0]["overlap_fraction"] < 0.51
+
+
+def test_only_time_matched_scenes_are_intersected(monkeypatch):
+    built = []
+    original = pair_search._layer
+
+    def spy(features):
+        built.append([props for props, _ in features])
+        return original(features)
+
+    def query(url, params, timeout, headers=None):
+        if url == pair_search._CMR:
+            return {"feed": {"entry": [emit()]}}, {}
+        return {
+            "value": [
+                s2("near", 0, 1, "2024-01-01T23:30:00Z"),
+                s2("far", 0, 1, "2024-01-03T23:00:00Z"),
+            ]
+        }, {}
+
+    monkeypatch.setattr(pair_search, "_get_json", query)
+    monkeypatch.setattr(pair_search, "_layer", spy)
+    out = pair_search.search_emit_s2_pairs(
+        (0, 0, 1, 1), ("2024-01-01", "2024-01-01"), max_time_gap_hours=3
+    )
+    assert [p["s2_id"] for p in out] == ["near"]
+    assert [{"s": 0}] in built and not any({"s": 1} in b for b in built)
