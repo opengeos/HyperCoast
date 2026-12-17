@@ -44,6 +44,7 @@ from .raster_fusion import fuse_aligned_rasters
 from .s2_planetscope import (
     assess_s2_planetscope_quality,
     download_s2_planetscope_pair,
+    map_multispectral_reflectance,
     plot_s2_planetscope_rgb,
     read_s2_planetscope_reflectance,
     search_s2_planetscope_pairs,

@@ -552,3 +552,68 @@ def plot_s2_planetscope_rgb(msi, planet, bbox, *, vmin=0.0, vmax=0.2):
         ax.set_title(name)
         ax.set_axis_off()
     return fig
+
+
+def map_multispectral_reflectance(reflectance, rgb_bands, *, layer_name):
+    """Create a HyperCoast RGB map with full-band reflectance on clicks.
+
+    Args:
+        reflectance: Georeferenced DataArray in band, y, x order with named bands.
+        rgb_bands: Three band names in red, green, blue order.
+        layer_name: Map layer name.
+
+    Returns:
+        HyperCoast Map with the standard Spectral tool. The embedded preview
+        does not need a local tile server, and values come from the input array.
+    """
+    import base64
+    from io import BytesIO
+
+    import numpy as np
+    from ipyleaflet import ImageOverlay
+    from PIL import Image
+    from rasterio.warp import transform_bounds
+
+    from .hypercoast import Map
+
+    if len(rgb_bands) != 3 or len(set(rgb_bands)) != 3:
+        raise ValueError("Choose three distinct bands in RGB order.")
+    if reflectance.rio.crs is None or reflectance.dims != ("band", "y", "x"):
+        raise ValueError("Supply georeferenced reflectance in band, y, x order.")
+    rgb = reflectance.sel(band=list(rgb_bands))
+    pixel = max(abs(v) for v in rgb.rio.resolution())
+    if rgb.rio.crs.is_geographic:
+        pixel *= 111320
+    resolution = max(pixel, max(rgb.rio.width * pixel, rgb.rio.height * pixel) / 1100)
+    rgb = rgb.rio.reproject("EPSG:3857", resolution=resolution)
+    west, south, east, north = transform_bounds(
+        rgb.rio.crs, "EPSG:4326", *rgb.rio.bounds()
+    )
+    values = np.moveaxis(rgb.values, 0, -1)
+    stretched = np.nan_to_num(np.clip(values / 0.2, 0, 1))
+    rgba = np.dstack((stretched, np.isfinite(values).all(axis=-1)))
+    buffer = BytesIO()
+    Image.fromarray((rgba * 255).astype("uint8")).save(buffer, format="PNG")
+    url = "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+    bounds = ((south, west), (north, east))
+    layer = ImageOverlay(url=url, bounds=bounds, name=layer_name)
+    m = Map()
+    m.add_basemap("SATELLITE")
+    m.add(layer)
+    if not hasattr(m, "cog_layer_dict"):
+        m.cog_layer_dict = {}
+    band_numbers = np.arange(1, reflectance.sizes["band"] + 1)
+    ds = (
+        reflectance.assign_coords(band=band_numbers)
+        .transpose("y", "x", "band")
+        .to_dataset(name="data")
+    )
+    m.cog_layer_dict[layer_name] = {
+        "hyper": "XARRAY",
+        "xds": ds,
+        "layer": layer,
+        "reflectance_overlay": True,
+    }
+    m.fit_bounds(bounds)
+    m.add("spectral")
+    return m
