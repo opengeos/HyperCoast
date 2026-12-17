@@ -2,10 +2,11 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-import rasterio
-from rasterio.transform import from_origin
 
-import hypercoast
+rasterio = pytest.importorskip("rasterio")
+from rasterio.transform import from_origin  # noqa: E402
+
+import hypercoast  # noqa: E402
 
 
 def _write(path, arr, res, *, x=600000, crs="EPSG:32616"):
@@ -127,3 +128,21 @@ def test_publish_without_hard_links_and_with_umask_mode(tmp_path, monkeypatch):
         umask = os.umask(0)
         os.umask(umask)
         assert stat.S_IMODE(out.stat().st_mode) == 0o666 & ~umask
+
+
+def test_fallback_does_not_replace_file_created_during_publish(tmp_path, monkeypatch):
+    import os
+
+    l, h, out = (tmp_path / n for n in ("low.tif", "high.tif", "out.tif"))
+    _write(l, np.ones((1, 1, 1), np.float32), 60)
+    _write(h, np.ones((1, 3, 3), np.float32), 20)
+
+    def racing_link(src, dst):
+        Path(dst).write_bytes(b"other writer")
+        raise OSError("hard links not supported")
+
+    monkeypatch.setattr(os, "link", racing_link)
+    with pytest.raises(FileExistsError):
+        hypercoast.fuse_aligned_rasters(l, h, out, lambda a, b: np.ones_like(b))
+    assert out.read_bytes() == b"other writer"
+    assert set(tmp_path.iterdir()) == {l, h, out}

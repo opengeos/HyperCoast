@@ -2,7 +2,8 @@
 
 import math
 import os
-import tempfile
+import shutil
+import uuid
 from pathlib import Path
 from typing import Callable
 
@@ -84,6 +85,26 @@ def _read_tile(source, row, col, size, window_type):
     return t
 
 
+def _copy_no_clobber(src, dst):
+    """Copy a file to a new path, failing if the destination exists.
+
+    Args:
+        src: Path of the completed file to copy.
+        dst: Destination path; it is created exclusively.
+
+    Raises:
+        FileExistsError: If ``dst`` already exists.
+    """
+    with open(dst, "xb") as out:
+        try:
+            with open(src, "rb") as inp:
+                shutil.copyfileobj(inp, out)
+        except BaseException:
+            out.close()
+            Path(dst).unlink(missing_ok=True)
+            raise
+
+
 def fuse_aligned_rasters(
     low_res_path: str | Path,
     high_res_path: str | Path,
@@ -155,10 +176,9 @@ def fuse_aligned_rasters(
     try:
         with rasterio.open(low_res_path) as low, rasterio.open(high_res_path) as high:
             ratio = _grid_ratio(low, high)
-            with tempfile.NamedTemporaryFile(
-                dir=out_path.parent, suffix=".tif", delete=False
-            ) as f:
-                tmp = Path(f.name)
+            # rasterio creates this file itself, so it gets the umask-based
+            # mode of a direct write rather than a private temp-file mode.
+            tmp = out_path.parent / f".{out_path.name}.{uuid.uuid4().hex}.tmp.tif"
             padded = tile_size + 2 * halo
             border = halo * ratio
             with rasterio.open(
@@ -241,11 +261,6 @@ def fuse_aligned_rasters(
                                 col * ratio, row * ratio, w * ratio, h * ratio
                             ),
                         )
-        # NamedTemporaryFile creates the file as 0600; give the published
-        # output the same umask-based mode a direct write would have.
-        umask = os.umask(0)
-        os.umask(umask)
-        os.chmod(tmp, 0o666 & ~umask)
         if overwrite:
             os.replace(tmp, out_path)
         else:
@@ -253,12 +268,12 @@ def fuse_aligned_rasters(
                 # Atomic no-clobber publication on the same filesystem.
                 os.link(tmp, out_path)
             except FileExistsError:
+                # A subclass of OSError: keep it out of the fallback below.
                 raise
             except OSError:
-                # Filesystems without hard links (FAT, some network mounts).
-                if out_path.exists():
-                    raise FileExistsError(out_path) from None
-                os.replace(tmp, out_path)
+                # No hard links (FAT, some network mounts): exclusive create
+                # still refuses to replace a file created in the meantime.
+                _copy_no_clobber(tmp, out_path)
         return out_path
     finally:
         if tmp is not None:
