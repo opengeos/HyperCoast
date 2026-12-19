@@ -135,7 +135,11 @@ class SpectralWidget(widgets.HBox):
 
         def settings_btn_click(_):
             layer = self._host_map.cog_layer_dict.get(layers_widget.value)
-            if layer is None or layer.get("hyper") in {"EMIT_L2W", "MSI_L2A"}:
+            if (
+                layer is None
+                or layer.get("hyper") in {"EMIT_L2W", "MSI_L2A"}
+                or layer.get("reflectance_overlay")
+            ):
                 return  # Image overlays do not use the raster layer editor.
             self._host_map._add_layer_editor(
                 position="topright",
@@ -283,7 +287,15 @@ class SpectralWidget(widgets.HBox):
                 if self._host_map.cog_layer_dict[layer_name]["hyper"] == "XARRAY":
                     da = extract_spectral(ds, lat, lon)
                     xlabel = "Band"
-                    ylabel = "Value"
+                    ylabel = (
+                        "Surface reflectance"
+                        if layer.get("reflectance_overlay")
+                        else "Value"
+                    )
+                    if layer.get("reflectance_overlay"):
+                        self._host_map._spectral_data.setdefault(
+                            "wavelength", da["band"].values
+                        )
 
                 elif layer["hyper"] == "EMIT_L2W":
                     _, _, values = l2w_hit
@@ -414,6 +426,8 @@ class SpectralWidget(widgets.HBox):
                     "y": {"label_offset": "35px"},
                 }
 
+                if layer.get("reflectance_overlay"):
+                    plt.figure(key=id(self), fig=self._fig)
                 plot_style = {"marker": "circle"} if layer["hyper"] == "MSI_L2A" else {}
                 if not stack_btn.value:
                     plt.clear()
