@@ -40,6 +40,60 @@ which HyperCoast already installs, so no extra is needed.
 
 ::: hypercoast.pair_search
 
+## Preview Level-2A pairs
+
+```python
+from hypercoast import plot_emit_s2_pair_previews
+
+plot_emit_s2_pair_previews(pairs, bbox=(-96.6, 28.15, -95.7, 28.8))
+```
+
+Each row shows the exact EMIT and Sentinel-2 catalog thumbnail, when
+available. These browse images are not co-registered and do not share a
+common stretch. Use them to screen candidates before downloading original
+imagery. This function requires the visualization dependencies and
+Pillow (install `hypercoast[viz,legacy]`).
+
+::: hypercoast.pair_previews
+
+## Compare aligned RGB after downloading a pair
+
+```python
+from hypercoast import plot_emit_s2_rgb
+
+plot_emit_s2_rgb(emit_file, s2_safe, bbox)
+```
+
+The selected L2A files are placed on the same Sentinel-2 display grid
+and rendered with the same reflectance limits. Resampling EMIT to this
+grid does not increase its real spatial resolution. This helper needs
+the legacy and visualization extras. Pass `return_rgb=True` if the
+two aligned arrays are needed for further analysis.
+
+::: hypercoast.pair_rgb
+
+## Explore Sentinel-2 MSI Level-2A spectra
+
+```python
+import hypercoast
+
+m = hypercoast.Map()
+m.add_basemap("SATELLITE")
+m.add_msi_l2a(s2_safe, bounds=bbox)
+m.add("spectral")
+m
+```
+
+Click a pixel in the RGB layer to plot calibrated surface reflectance
+at the nominal MSI band centers, including the red-edge, NIR, and SWIR
+bands. Clicks use the Level-2A Dataset, not the stretched RGB image.
+The SAFE reader samples native 10, 20, and 60 m measurements onto a
+common 20 m grid by nearest neighbor; that does not add detail to the
+coarser bands. This is surface reflectance, not ACOLITE L2W Rrs.
+`add_msi_l2a()` and `add("spectral")` require the Leafmap backend
+(`hypercoast.Map(backend="leafmap")`, the default outside browser/WASM
+environments).
+
 ## Same-day Sentinel-2 and PlanetScope pairs
 
 `search_s2_planetscope_pairs` searches Sentinel-2 L2A and PlanetScope
