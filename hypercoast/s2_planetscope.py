@@ -381,7 +381,16 @@ def assess_s2_planetscope_quality(
         )
         if w.width * w.height > 20_000_000:
             raise ValueError("Select a smaller AOI for the mask screen.")
-        scl_data = scl.read(1, window=w, boundless=True, fill_value=0)
+        # Read only native pixels and explicitly fill areas outside the tile.
+        # A boundless read may introduce a VRT even for an in-bounds window.
+        scl_data = np.zeros((int(w.height), int(w.width)), dtype=scl.dtypes[0])
+        scl_limits = Window(0, 0, scl.width, scl.height)
+        if rasterio.windows.intersect(w, scl_limits):
+            overlap = w.intersection(scl_limits)
+            row = int(overlap.row_off - w.row_off)
+            col = int(overlap.col_off - w.col_off)
+            data = scl.read(1, window=overlap)
+            scl_data[row : row + data.shape[0], col : col + data.shape[1]] = data
         grid = scl.window_transform(w)
         inside = geometry_mask(
             [transform_geom("EPSG:4326", scl.crs, geom)],
@@ -401,24 +410,27 @@ def assess_s2_planetscope_quality(
             # One-pixel zero padding prevents partial footprints at the UDM2
             # edge from becoming valid after minimum resampling.
             qwin = qwin.intersection(limits)
-            qwin = Window(
+            padded = Window(
                 qwin.col_off - 1, qwin.row_off - 1, qwin.width + 2, qwin.height + 2
             )
-            clear, flags = qa.read([1, 8], window=qwin, boundless=True, fill_value=0)
-            rows = np.arange(flags.shape[0]) + qwin.row_off
-            cols = np.arange(flags.shape[1]) + qwin.col_off
-            inside_qa = ((rows >= 0) & (rows < qa.height))[:, None] & (
-                (cols >= 0) & (cols < qa.width)
-            )[None, :]
-            observed = inside_qa & ((flags & 1) == 0)
-            for source, target, method in (
+            overlap = padded.intersection(limits)
+            row = int(overlap.row_off - padded.row_off)
+            col = int(overlap.col_off - padded.col_off)
+            clear, flags = qa.read([1, 8], window=overlap)
+            observed = (flags & 1) == 0
+            for observed_src, target, method in (
                 (observed, planet_valid, Resampling.min),
                 (observed & (clear != 1), planet_bad, Resampling.max),
             ):
+                source = np.zeros(
+                    (int(padded.height), int(padded.width)), dtype="uint8"
+                )
+                h, width = observed_src.shape
+                source[row : row + h, col : col + width] = observed_src
                 reproject(
-                    source.astype("uint8"),
+                    source,
                     target,
-                    src_transform=qa.window_transform(qwin),
+                    src_transform=qa.window_transform(padded),
                     src_crs=qa.crs,
                     dst_transform=grid,
                     dst_crs=scl.crs,
