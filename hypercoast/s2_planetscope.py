@@ -434,7 +434,11 @@ def assess_s2_planetscope_quality(
                     src_crs=qa.crs,
                     dst_transform=grid,
                     dst_crs=scl.crs,
-                    dst_nodata=0,
+                    # Keep binary zero (clear or not observed) distinct from
+                    # warp NoData. GDAL can replace a valid value equal to
+                    # dst_nodata with a neighbor, turning zero into one.
+                    src_nodata=255,
+                    dst_nodata=255,
                     resampling=method,
                 )
     s2_clear = np.isin(scl_data, (4, 5, 6))
