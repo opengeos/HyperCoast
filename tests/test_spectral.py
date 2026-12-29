@@ -5,6 +5,7 @@
 """Tests for spectral library utilities."""
 
 import numpy as np
+import pytest
 
 from hypercoast.spectral import (
     SpectralLibrary,
@@ -50,3 +51,21 @@ def test_read_write_spectral_library(tmp_path):
 
     np.testing.assert_array_equal(loaded.wavelengths, library.wavelengths)
     np.testing.assert_array_equal(loaded.spectra["water"], library.spectra["water"])
+
+
+@pytest.mark.parametrize("method", ["sam", "sid"])
+def test_match_spectra_ranks_empty_reference_last(method):
+    """A reference without finite values should not beat or block real matches."""
+    library = SpectralLibrary(
+        wavelengths=np.array([500.0, 600.0, 700.0]),
+        spectra={
+            "other": np.array([1.0, 0.0, 0.0]),
+            "empty": np.full(3, np.nan),
+            "exact": np.array([1.0, 2.0, 3.0]),
+        },
+    )
+
+    matches = match_spectra([1.0, 2.0, 3.0], library, method=method, top_k=3)
+
+    assert list(matches["label"]) == ["exact", "other", "empty"]
+    assert np.isnan(matches["score"].iloc[-1])

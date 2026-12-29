@@ -107,6 +107,8 @@ def spectral_information_divergence(
         float: Spectral information divergence.
     """
     a, b = _paired_arrays(spectrum, reference)
+    if a.size == 0:
+        return float("nan")
     a = np.maximum(a, 0) + eps
     b = np.maximum(b, 0) + eps
     p = a / np.sum(a)
@@ -189,7 +191,8 @@ def match_spectra(
             (label, scorer(spectrum, reference))
             for label, reference in library.spectra.items()
         ]
-        scores.sort(key=lambda item: item[1])
+        # NaN compares false with everything, so it has to be sorted explicitly.
+        scores.sort(key=lambda item: (np.isnan(item[1]), item[1]))
         for label, score in scores[:top_k]:
             rows.append({"spectrum": index, "label": label, "score": score})
     return pd.DataFrame(rows)
