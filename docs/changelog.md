@@ -1,6 +1,29 @@
 # Changelog
 
-## v0.29.0 - Current
+## v0.30.0 - Current
+
+**What's Changed**
+
+-   Run PACE water-quality inference natively with versioned models in [#320](https://github.com/opengeos/HyperCoast/pull/320).
+-   Add native Sentinel-2 MSI water-quality predictions in [#321](https://github.com/opengeos/HyperCoast/pull/321).
+-   Add Sentinel-2 MSI L2W spectra and interactive Rrs maps, and clarify the scene modes in [#322](https://github.com/opengeos/HyperCoast/pull/322) and [#324](https://github.com/opengeos/HyperCoast/pull/324).
+-   Add Sentinel-2 MSI Level-2A SAFE download in [#329](https://github.com/opengeos/HyperCoast/pull/329).
+-   Read native Sentinel-2 MSI Level-2A SAFE reflectance with both I/O backends in [#331](https://github.com/opengeos/HyperCoast/pull/331) and [#333](https://github.com/opengeos/HyperCoast/pull/333).
+-   Add eight-band PlanetScope surface reflectance downloads in [#334](https://github.com/opengeos/HyperCoast/pull/334).
+-   Add a native-grid eight-band PlanetScope surface reflectance reader with both I/O backends in [#335](https://github.com/opengeos/HyperCoast/pull/335) and [#338](https://github.com/opengeos/HyperCoast/pull/338).
+-   Search overlapping EMIT and Sentinel-2 acquisitions in [#350](https://github.com/opengeos/HyperCoast/pull/350).
+-   Add windowed fusion for aligned reflectance rasters in [#349](https://github.com/opengeos/HyperCoast/pull/349).
+-   Add RGB previews, aligned comparisons, and a Sentinel-2 MSI Level-2A map layer in [#352](https://github.com/opengeos/HyperCoast/pull/352).
+-   Add geographic plotting for EMIT water-quality retrievals, keeping cells next to missing geolocation in [#347](https://github.com/opengeos/HyperCoast/pull/347) and [#348](https://github.com/opengeos/HyperCoast/pull/348).
+-   Add a local GeoTIFF polygon annotation editor and preserve source product names in its exports in [#327](https://github.com/opengeos/HyperCoast/pull/327) and [#330](https://github.com/opengeos/HyperCoast/pull/330).
+-   Add sensor-neutral supervised benthic label training in [#328](https://github.com/opengeos/HyperCoast/pull/328).
+-   Add Pyodide compatibility and JupyterLite support, covering nine sensors in [#318](https://github.com/opengeos/HyperCoast/pull/318) and [#326](https://github.com/opengeos/HyperCoast/pull/326).
+-   Add an interactive WebAssembly hyperspectral Playground page to the docs, with loading feedback and a map fullscreen button in [#319](https://github.com/opengeos/HyperCoast/pull/319), [#323](https://github.com/opengeos/HyperCoast/pull/323), and [#325](https://github.com/opengeos/HyperCoast/pull/325).
+-   Raise the minimum versions of ipywidgets to 8.1.9 and anywidget to 0.11.0 in [#342](https://github.com/opengeos/HyperCoast/pull/342) and [#343](https://github.com/opengeos/HyperCoast/pull/343).
+
+**Full Changelog**: [v0.29.0...v0.30.0](https://github.com/opengeos/HyperCoast/compare/v0.29.0...v0.30.0)
+
+## v0.29.0 - Dec 10, 2026
 
 **What's Changed**
 
