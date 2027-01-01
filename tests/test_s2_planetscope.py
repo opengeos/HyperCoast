@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Bingqing Liu
+#
+# SPDX-License-Identifier: MIT
+
 from datetime import datetime, timezone
 
 import numpy as np
@@ -65,6 +69,9 @@ def test_planet_metadata_units_and_pagination_auth_guard(monkeypatch):
     import requests
 
     assert pairing._planet_cloud({"cloud_cover": 0.15}) == 15
+    assert pairing._planet_cloud({"cloud_cover": 1.0}) == 100
+    assert pairing._planet_cloud({"cloud_percent": 0.8}) == 0.8
+    assert pairing._planet_cloud({"cloud_cover": 0.008}) == 0.8
     assert pairing._planet_cloud({"cloud_percent": 0, "cloud_cover": 0.5}) == 0
     assert pairing._planet_cloud({"cloud_cover": 50}) is None
     calls = []
@@ -119,7 +126,8 @@ def test_existing_order_must_match_before_download(monkeypatch, tmp_path):
     monkeypatch.setattr(
         pairing,
         "download_planetscope_sr",
-        lambda *a, **k: {
+        lambda *a, **k: calls.append("planet")
+        or {
             "correct": {
                 "reflectance": tmp_path / "ps.tif",
                 "udm2": tmp_path / "qa.tif",
@@ -127,6 +135,9 @@ def test_existing_order_must_match_before_download(monkeypatch, tmp_path):
         },
     )
     order = "12345678-1234-1234-1234-123456789012"
+    with pytest.raises(ValueError, match="Pair must contain"):
+        pairing.download_s2_planetscope_pair({}, order, api_key="test")
+    assert not calls
     with pytest.raises(ValueError, match="only the selected"):
         pairing.download_s2_planetscope_pair(
             {"planet_id": "wrong", "s2_product": "tile"}, order, api_key="test"
@@ -138,6 +149,25 @@ def test_existing_order_must_match_before_download(monkeypatch, tmp_path):
         )["udm2"].name
         == "qa.tif"
     )
+    assert calls[0] == "planet"
+    calls.clear()
+    monkeypatch.setattr(pairing, "download_planetscope_sr", lambda *a, **k: {})
+    with pytest.raises(RuntimeError, match="did not contain"):
+        pairing.download_s2_planetscope_pair(
+            {"planet_id": "correct", "s2_product": "tile"}, order, api_key="test"
+        )
+    assert not calls
+
+
+def test_invalid_timezone():
+    """An invalid IANA timezone is reported as an invalid argument."""
+    with pytest.raises(ValueError, match="Unknown timezone"):
+        pairing.search_s2_planetscope_pairs(
+            (0, 0, 1, 1),
+            ("2025-01-01", "2025-01-02"),
+            api_key="test",
+            date_timezone="Not/AZone",
+        )
 
 
 def test_mask_screen_requires_glint_review_and_detects_small_cloud(tmp_path):
@@ -188,3 +218,9 @@ def test_mask_screen_requires_glint_review_and_detects_small_cloud(tmp_path):
     raster(qa, values, 0.0625)
     out = pairing.assess_s2_planetscope_quality(safe, qa, bbox, glint_free=True)
     assert out["status"] == "rejected_mask" and out["masked_scl_pixels"] == 1
+
+    values[0] = 1
+    raster(qa, values[:, :, :8], 0.0625)
+    partial = pairing.assess_s2_planetscope_quality(safe, qa, bbox)
+    assert partial["status"] == "insufficient_coverage"
+    assert 0 < partial["common_coverage"] < 0.95

@@ -293,9 +293,10 @@ class SpectralWidget(widgets.HBox):
                         else "Value"
                     )
                     if layer.get("reflectance_overlay"):
-                        self._host_map._spectral_data.setdefault(
-                            "wavelength", da["band"].values
-                        )
+                        # Validate the axis before storing it; never overwrite
+                        # previously collected spectra with another sensor's bands.
+                        axis_key = "wavelength"
+                        axis_values = layer.get("band_names", da["band"].values)
 
                 elif layer["hyper"] == "EMIT_L2W":
                     _, _, values = l2w_hit

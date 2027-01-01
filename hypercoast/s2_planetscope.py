@@ -9,7 +9,7 @@ from datetime import date, datetime, time, timezone
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from uuid import UUID
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .msi_download import download_msi_l2a
 from .pair_search import (
@@ -30,6 +30,18 @@ _BUNDLE = "analytic_8b_sr_udm2"
 
 
 def _planet_items(geometry, start, stop, api_key, timeout):
+    """Yield authorized eight-band Planet catalog items without ordering.
+
+    Args:
+        geometry: GeoJSON AOI polygon.
+        start: Inclusive UTC start datetime.
+        stop: Inclusive UTC end datetime.
+        api_key: Planet Data API key.
+        timeout: Request timeout in seconds.
+
+    Yields:
+        Planet PSScene catalog item dictionaries.
+    """
     import requests
 
     filters = [
@@ -83,6 +95,15 @@ def _planet_items(geometry, start, stop, api_key, timeout):
 
 
 def _planet_cloud(properties):
+    """Return Planet scene cloud cover as a percentage.
+
+    Args:
+        properties: Planet PSScene catalog properties.
+
+    Returns:
+        Cloud percentage, or None if missing or invalid. The documented
+        cloud_cover field is a fraction in [0, 1]; cloud_percent is [0, 100].
+    """
     if properties.get("cloud_percent") is not None:
         return _cloud(properties["cloud_percent"])
     fraction = _cloud(properties.get("cloud_cover"))
@@ -118,7 +139,7 @@ def search_s2_planetscope_pairs(
     Returns:
         Candidate dictionaries ordered by time gap, then shared area. No cloud
         mask or sunglint check is performed on pixels at this stage. The result
-        does not order, activate, or download Planet assets.
+        does not order, activate, or download Planet assets. Search requires terrio.
     """
     import terrio
 
@@ -150,7 +171,10 @@ def search_s2_planetscope_pairs(
     timeout = _number("timeout", timeout)
     if timeout <= 0:
         raise ValueError("timeout must be positive.")
-    tz = ZoneInfo(date_timezone)
+    try:
+        tz = ZoneInfo(date_timezone)
+    except (ZoneInfoNotFoundError, TypeError, ValueError) as exc:
+        raise ValueError(f"Unknown timezone: {date_timezone!r}") from exc
     start = datetime.combine(start_date, time.min, tz).astimezone(timezone.utc)
     stop = datetime.combine(end_date, time.max, tz).astimezone(timezone.utc)
     ring = [[west, south], [east, south], [east, north], [west, north], [west, south]]
@@ -280,7 +304,15 @@ def download_s2_planetscope_pair(
 
     The order must already have succeeded with the matching PSScene and an
     eight-band SR/UDM2 bundle. No paid orders or asset activations are created.
-    Returns Sentinel-2 SAFE, PlanetScope reflectance, and UDM2 paths.
+    Args:
+        pair: Candidate mapping with planet_id and s2_product.
+        planet_order_id: ID of the already delivered single-scene order.
+        out_dir: Directory for the existing ordered assets and SAFE.
+        api_key: Planet Orders API key.
+        access_token: Copernicus Data Space token.
+
+    Returns:
+        Mapping with Sentinel-2 SAFE, PlanetScope reflectance, and UDM2 paths.
     """
     import requests
 
@@ -288,7 +320,12 @@ def download_s2_planetscope_pair(
     if not api_key:
         raise ValueError("Set PL_API_KEY or pass a Planet Orders API key.")
     order_id = str(UUID(str(planet_order_id)))
-    planet_id, s2_product = pair["planet_id"], pair["s2_product"]
+    try:
+        planet_id, s2_product = pair["planet_id"], pair["s2_product"]
+    except (KeyError, TypeError) as exc:
+        raise ValueError("Pair must contain planet_id and s2_product.") from exc
+    if not all(isinstance(value, str) and value for value in (planet_id, s2_product)):
+        raise ValueError("Pair must contain nonempty planet_id and s2_product.")
     response = requests.get(
         f"{_PLANET}/compute/ops/orders/v2/{order_id}",
         auth=(api_key, ""),
@@ -311,12 +348,12 @@ def download_s2_planetscope_pair(
             "Provide the delivered eight-band SR/UDM2 order for only the selected Planet scene."
         )
     out_dir = Path(out_dir)
-    s2 = download_msi_l2a(s2_product, out_dir=out_dir, access_token=access_token)
     assets = download_planetscope_sr(order_id, out_dir=out_dir, api_key=api_key)
     if planet_id not in assets:
         raise RuntimeError(
             "The completed order did not contain the selected Planet scene."
         )
+    s2 = download_msi_l2a(s2_product, out_dir=out_dir, access_token=access_token)
     return {"s2_safe": s2, **assets[planet_id]}
 
 
@@ -328,7 +365,9 @@ def assess_s2_planetscope_quality(
     S2 clouds, cirrus, cloud shadow, and snow/ice fail screening. For Planet,
     any observed non-clear UDM2 pixel contributing to an S2 quality pixel
     fails screening. Pixels unobserved in either sensor count against common
-    coverage. This checks the masks, not ground truth.
+    coverage. SCL classes 0, 1, 2 and 7 (no data, saturated/defective,
+    dark area, unclassified) are conservatively excluded from common
+    observed coverage. This checks the masks, not ground truth.
 
     Args:
         s2_safe: Extracted S2 L2A SAFE containing one 20 m SCL image.
@@ -539,6 +578,7 @@ def plot_s2_planetscope_rgb(msi, planet, bbox, *, vmin=0.0, vmax=0.2):
 
     import matplotlib.pyplot as plt
     import numpy as np
+    import rioxarray  # noqa: F401
     from rasterio.transform import from_bounds
     from rasterio.warp import transform_bounds
 
@@ -570,13 +610,17 @@ def plot_s2_planetscope_rgb(msi, planet, bbox, *, vmin=0.0, vmax=0.2):
     return fig
 
 
-def map_multispectral_reflectance(reflectance, rgb_bands, *, layer_name):
+def map_multispectral_reflectance(
+    reflectance, rgb_bands, *, layer_name, vmin=0.0, vmax=0.2
+):
     """Create a HyperCoast RGB map with full-band reflectance on clicks.
 
     Args:
         reflectance: Georeferenced DataArray in band, y, x order with named bands.
         rgb_bands: Three band names in red, green, blue order.
         layer_name: Map layer name.
+        vmin: Lower linear reflectance display limit.
+        vmax: Upper linear reflectance display limit.
 
     Returns:
         HyperCoast Map with the standard Spectral tool. The embedded preview
@@ -584,14 +628,18 @@ def map_multispectral_reflectance(reflectance, rgb_bands, *, layer_name):
     """
     import base64
     from io import BytesIO
+    from math import isfinite
 
     import numpy as np
+    import rioxarray  # noqa: F401
     from ipyleaflet import ImageOverlay
     from PIL import Image
     from rasterio.warp import transform_bounds
 
     from .hypercoast import Map
 
+    if not (isfinite(vmin) and isfinite(vmax) and vmin < vmax):
+        raise ValueError("Set finite display limits with vmin less than vmax.")
     if len(rgb_bands) != 3 or len(set(rgb_bands)) != 3:
         raise ValueError("Choose three distinct bands in RGB order.")
     if reflectance.rio.crs is None or reflectance.dims != ("band", "y", "x"):
@@ -599,6 +647,7 @@ def map_multispectral_reflectance(reflectance, rgb_bands, *, layer_name):
     rgb = reflectance.sel(band=list(rgb_bands))
     pixel = max(abs(v) for v in rgb.rio.resolution())
     if rgb.rio.crs.is_geographic:
+        # Approximate display resolution only; spectral values use the source grid.
         pixel *= 111320
     resolution = max(pixel, max(rgb.rio.width * pixel, rgb.rio.height * pixel) / 1100)
     rgb = rgb.rio.reproject("EPSG:3857", resolution=resolution)
@@ -606,7 +655,7 @@ def map_multispectral_reflectance(reflectance, rgb_bands, *, layer_name):
         rgb.rio.crs, "EPSG:4326", *rgb.rio.bounds()
     )
     values = np.moveaxis(rgb.values, 0, -1)
-    stretched = np.nan_to_num(np.clip(values / 0.2, 0, 1))
+    stretched = np.nan_to_num(np.clip((values - vmin) / (vmax - vmin), 0, 1))
     rgba = np.dstack((stretched, np.isfinite(values).all(axis=-1)))
     buffer = BytesIO()
     Image.fromarray((rgba * 255).astype("uint8")).save(buffer, format="PNG")
@@ -629,6 +678,7 @@ def map_multispectral_reflectance(reflectance, rgb_bands, *, layer_name):
         "xds": ds,
         "layer": layer,
         "reflectance_overlay": True,
+        "band_names": reflectance.band.values,
     }
     m.fit_bounds(bounds)
     m.add("spectral")

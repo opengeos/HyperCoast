@@ -97,6 +97,7 @@ nav = [
     { "neon module" = "neon.md" },
     { "pace module" = "pace.md" },
     { "pair_search module" = "pair_search.md" },
+    { "s2_planetscope module" = "s2_planetscope.md" },
     { "prisma module" = "prisma.md" },
     { "raster_fusion module" = "raster_fusion.md" },
     { "registry module" = "registry.md" },
