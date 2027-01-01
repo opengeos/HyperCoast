@@ -93,3 +93,5 @@ coarser bands. This is surface reflectance, not ACOLITE L2W Rrs.
 `add_msi_l2a()` and `add("spectral")` require the Leafmap backend
 (`hypercoast.Map(backend="leafmap")`, the default outside browser/WASM
 environments).
+
+See [Sentinel-2 and PlanetScope pairing](s2_planetscope.md) for the same-day multisensor workflow.
